@@ -302,7 +302,7 @@ new file mode 100644
 index 0000000000..e80dcaf1d6
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2113 @@
+@@ -0,0 +1,2129 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG
@@ -2364,11 +2364,17 @@ index 0000000000..e80dcaf1d6
 +	printk("%s: alloc %x, at %p , btt(%p, %x), ranfc_mtd:%p\n",
 +	       __func__, alloc_size, ra, ra->bbt, bbt_size, ranfc_mtd);
 +
++	ranfc_mtd->dev.parent = &pdev->dev;
 +	mtd_set_of_node(ranfc_mtd, pdev->dev.of_node);
 +	err = mtd_device_parse_register(ranfc_mtd, mtk_probe_types,
 +	                                &ppdata, NULL, 0);
-+
-+	return err;
++	if (err) {
++		kfree(ra);
++		ranfc_mtd = NULL;
++		return err;
++	}
++	platform_set_drvdata(pdev, ranfc_mtd);
++	return 0;
 +}
 +
 +#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,12,0)
@@ -2378,14 +2384,24 @@ index 0000000000..e80dcaf1d6
 +#endif
 +mtk_nand_remove(struct platform_device *pdev)
 +{
++	struct mtd_info *mtd = platform_get_drvdata(pdev);
 +	struct ra_nand_chip *ra;
++	int ret;
 +
-+	if (ranfc_mtd) {
-+		ra = (struct ra_nand_chip  *)ranfc_mtd->priv;
-+
-+		/* Deregister partitions */
-+		//del_mtd_partitions(ranfc_mtd);
++	if (mtd) {
++		ra = (struct ra_nand_chip *)mtd->priv;
++		ret = mtd_device_unregister(mtd);
++		if (ret) {
++			dev_err(&pdev->dev, "failed to unregister MTD device: %d\\n", ret);
++#if LINUX_VERSION_CODE < KERNEL_VERSION(6,12,0)
++			return ret;
++#else
++			return;
++#endif
++		}
 +		kfree(ra);
++		platform_set_drvdata(pdev, NULL);
++		ranfc_mtd = NULL;
 +	}
 +#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,12,0)
 +#else

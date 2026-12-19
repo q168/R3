@@ -90,11 +90,13 @@ diff --git a/package/boot/uboot-tools/uboot-envtools/files/ramips b/package/boot
 index b4b1ad4a65..441d3bf8d7 100644
 --- a/package/boot/uboot-tools/uboot-envtools/files/ramips
 +++ b/package/boot/uboot-tools/uboot-envtools/files/ramips
-@@ -133,6 +133,7 @@ snr,cpe-w4n-mt)
+@@ -133,6 +133,9 @@ snr,cpe-w4n-mt)
  	ubootenv_add_mtd "uboot-env" "0x0" "0x1000" "0x1000"
  	;;
  xiaomi,mi-router-3-pro|\
-+xiaomi,miwifi-r3|\
++xiaomi,miwifi-r3)
++	ubootenv_add_uci_config "/dev/mtd1" "0x0" "0x1000" "0x20000"
++	;;
  xiaomi,mi-router-3g|\
  xiaomi,mi-router-4|\
  xiaomi,mi-router-ac2100|\

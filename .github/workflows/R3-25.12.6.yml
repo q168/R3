@@ -80,8 +80,9 @@ jobs:
           find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
           cp .config "$GITHUB_WORKSPACE/firmware/build.config"

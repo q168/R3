@@ -1,5 +1,5 @@
 diff --git a/package/base-files/files/lib/upgrade/nand.sh b/package/base-files/files/lib/upgrade/nand.sh
-index 4bf9fc993e..008ff16127 100644
+index 4bf9fc993e..f9e29d8724 100644
 --- a/package/base-files/files/lib/upgrade/nand.sh
 +++ b/package/base-files/files/lib/upgrade/nand.sh
 @@ -5,6 +5,7 @@
@@ -87,7 +87,7 @@ index 4bf9fc993e..008ff16127 100644
  }
  
 diff --git a/package/boot/uboot-tools/uboot-envtools/files/ramips b/package/boot/uboot-tools/uboot-envtools/files/ramips
-index b4b1ad4a65..441d3bf8d7 100644
+index b4b1ad4a65..b7a3e197af 100644
 --- a/package/boot/uboot-tools/uboot-envtools/files/ramips
 +++ b/package/boot/uboot-tools/uboot-envtools/files/ramips
 @@ -133,6 +133,9 @@ snr,cpe-w4n-mt)
@@ -299,7 +299,7 @@ index 0000000000..d8c21b4898
 +};
 diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
 new file mode 100644
-index 0000000000..e80dcaf1d6
+index 0000000000..649e1267cf
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
 @@ -0,0 +1,2129 @@
@@ -2679,7 +2679,7 @@ index 0000000000..b94dc09479
 +
 +#endif
 diff --git a/target/linux/ramips/image/mt7620.mk b/target/linux/ramips/image/mt7620.mk
-index d5c5ef4140..3458e682ec 100644
+index d5c5ef4140..26b1d079a4 100644
 --- a/target/linux/ramips/image/mt7620.mk
 +++ b/target/linux/ramips/image/mt7620.mk
 @@ -1446,6 +1446,28 @@ define Device/xiaomi_miwifi-mini
@@ -2844,7 +2844,7 @@ index 34488f95af..1d1d281a0f 100644
  DEFAULT_PACKAGES += kmod-rt2800-soc wpad-basic-mbedtls swconfig
 diff --git a/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
 new file mode 100644
-index 0000000000..53851af318
+index 0000000000..433860dd3b
 --- /dev/null
 +++ b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
 @@ -0,0 +1,18 @@

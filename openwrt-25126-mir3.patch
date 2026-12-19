@@ -2847,7 +2847,7 @@ new file mode 100644
 index 0000000000..53851af318
 --- /dev/null
 +++ b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
-@@ -0,0 +1,16 @@
+@@ -0,0 +1,18 @@
 +--- a/drivers/mtd/maps/Kconfig
 ++++ b/drivers/mtd/maps/Kconfig
 +@@ -400,4 +400,8 @@ config MTD_PISMO

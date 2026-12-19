@@ -2392,7 +2392,7 @@ index 0000000000..e80dcaf1d6
 +		ra = (struct ra_nand_chip *)mtd->priv;
 +		ret = mtd_device_unregister(mtd);
 +		if (ret) {
-+			dev_err(&pdev->dev, "failed to unregister MTD device: %d\\n", ret);
++			dev_err(&pdev->dev, "failed to unregister MTD device: %d\n", ret);
 +#if LINUX_VERSION_CODE < KERNEL_VERSION(6,12,0)
 +			return ret;
 +#else

@@ -39,13 +39,13 @@ index 4bf9fc993e..008ff16127 100644
  				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
  					nandwrite "/dev/mtd${kernel_mtd}" -
 +				test -n "$CI_KERNPART_EXT" && \
-+				tar xO${gz}f "$tar_file" "$board_dir/kernel" | \
++				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
 +					nandwrite "/dev/mtd${kernel_mtd_ext}" -
  			else
  				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
  					mtd write - "$CI_KERNPART"
 +				test -n "$CI_KERNPART_EXT" && \
-+				tar xO${gz}f "$tar_file" "$board_dir/kernel" | \
++				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
 +					mtd write - "$CI_KERNPART_EXT"
  			fi
  		else

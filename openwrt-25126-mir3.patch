@@ -2678,9 +2678,9 @@ index d5c5ef4140..3458e682ec 100644
 +  IMAGES += kernel1.bin rootfs0.bin factory.bin breed-factory.bin
 +  IMAGE/kernel1.bin := append-kernel | check-size $$(KERNEL_SIZE)
 +  IMAGE/rootfs0.bin := append-ubi | check-size
-+  IMAGE/factory.bin := append-kernel | pad-to $(KERNEL_SIZE) | append-ubi | check-size
-+  IMAGE/breed-factory.bin := append-kernel | pad-to $(KERNEL_SIZE) | \
-+                             append-kernel | pad-to $(KERNEL_SIZE) | \
++  IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
++  IMAGE/breed-factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | \
++                             append-kernel | pad-to $$(KERNEL_SIZE) | \
 +                             append-ubi | check-size
 +  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
 +  DEVICE_VENDOR := Xiaomi

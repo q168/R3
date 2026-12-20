@@ -1,91 +1,3 @@
-diff --git a/package/base-files/files/lib/upgrade/nand.sh b/package/base-files/files/lib/upgrade/nand.sh
-index 4bf9fc993e..f9e29d8724 100644
---- a/package/base-files/files/lib/upgrade/nand.sh
-+++ b/package/base-files/files/lib/upgrade/nand.sh
-@@ -5,6 +5,7 @@
- 
- # 'kernel' partition or UBI volume on NAND contains the kernel
- CI_KERNPART="${CI_KERNPART:-kernel}"
-+CI_KERNPART_EXT="${CI_KERNPART_EXT}"
- 
- # 'ubi' partition on NAND contains UBI
- # If individual UBI volumes are on different partitions,
-@@ -317,11 +318,12 @@ nand_upgrade_tar() {
- 	local board_dir="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-.*/$')"
- 	board_dir="${board_dir%/}"
- 
--	local kernel_mtd kernel_length
-+	local kernel_mtd kernel_mtd_ext kernel_length
- 	if [ "$CI_KERNPART" != "none" ]; then
- 		kernel_mtd="$(find_mtd_index "$CI_KERNPART")"
- 		kernel_length=$( ($cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | wc -c) 2> /dev/null)
- 		[ "$kernel_length" = 0 ] && kernel_length=
-+		test -n "$CI_KERNPART_EXT" && kernel_mtd_ext="$(find_mtd_index "$CI_KERNPART_EXT")"
- 	fi
- 	local rootfs_length=$( ($cmd < "$tar_file" | tar xOf - "$board_dir/root" | wc -c) 2> /dev/null)
- 	[ "$rootfs_length" = 0 ] && rootfs_length=
-@@ -340,6 +342,9 @@ nand_upgrade_tar() {
- 			# Hence only invalidate kernel for now.
- 			dd if=/dev/zero bs=4096 count=1 2> /dev/null | \
- 				mtd write - "$CI_KERNPART"
-+			test -n "$CI_KERNPART_EXT" && \
-+			dd if=/dev/zero bs=4096 count=1 2> /dev/null | \
-+				mtd write - "$CI_KERNPART_EXT"
- 		else
- 			ubi_kernel_length="$kernel_length"
- 		fi
-@@ -360,9 +365,15 @@ nand_upgrade_tar() {
- 				flash_erase -j "/dev/mtd${kernel_mtd}" 0 0
- 				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
- 					nandwrite "/dev/mtd${kernel_mtd}" -
-+				test -n "$CI_KERNPART_EXT" && \
-+				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
-+					nandwrite "/dev/mtd${kernel_mtd_ext}" -
- 			else
- 				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
- 					mtd write - "$CI_KERNPART"
-+				test -n "$CI_KERNPART_EXT" && \
-+				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
-+					mtd write - "$CI_KERNPART_EXT"
- 			fi
- 		else
- 			local ubidev="$( nand_find_ubi "${CI_KERN_UBIPART:-$CI_UBIPART}" )"
-@@ -431,6 +442,35 @@ nand_do_flash_file() {
- 
- nand_do_restore_config() {
- 	local conf_tar="/tmp/sysupgrade.tgz"
-+	overlay_dev=$(cat /.extroot-erase-ext4fs 2>/dev/null)
-+	if test -b "$overlay_dev"; then
-+		if [ -f "$conf_tar" ]; then
-+			mkdir -p /mnt
-+			if mount -t ext4 -o rw,noatime "$overlay_dev" /mnt; then
-+				cp -af "$conf_tar" "/mnt/sysupgrade.tgz"
-+				umount /mnt
-+			fi
-+		fi
-+		echo erase >"$overlay_dev"
-+		sync
-+	fi
-+	overlay_dev=$(cat /.extroot-erase-ubifs 2>/dev/null)
-+	if test -n "$overlay_dev"; then
-+		ubidev=${overlay_dev#/dev/}
-+		ubidev=${ubidev%_*}
-+		ubi_mknod /sys/class/ubi/$ubidev
-+		ubivol=$(nand_find_volume $ubidev extroot_overlay)
-+		overlay_dev=/dev/$ubivol
-+		if test -e "$overlay_dev"; then
-+			if mount -t ubifs -o rw,noatime "$overlay_dev" /mnt; then
-+				touch /mnt/.extroot-erase
-+				if [ -f "$conf_tar" ]; then
-+					cp -af "$conf_tar" "/mnt/sysupgrade.tgz"
-+				fi
-+				umount /mnt
-+			fi
-+		fi
-+	fi
- 	[ ! -f "$conf_tar" ] || nand_restore_config "$conf_tar"
- }
- 
 diff --git a/package/boot/uboot-tools/uboot-envtools/files/ramips b/package/boot/uboot-tools/uboot-envtools/files/ramips
 index b4b1ad4a65..b7a3e197af 100644
 --- a/package/boot/uboot-tools/uboot-envtools/files/ramips
@@ -2704,7 +2616,7 @@ index d5c5ef4140..26b1d079a4 100644
 +  DEVICE_VENDOR := Xiaomi
 +  DEVICE_MODEL := Mi Router R3
 +  DEVICE_PACKAGES := kmod-mt76x2 kmod-usb2 kmod-usb-ohci uboot-envtools
-+  SUPPORTED_DEVICES += miwifi-r3
++  SUPPORTED_DEVICES += miwifi-r3 xiaomi,miwifi-r3 xiaomi,mi-router-3
 +endef
 +TARGET_DEVICES += xiaomi_miwifi-r3
 +
@@ -2738,24 +2650,63 @@ index 208cb647d3..78c3b39422 100644
  		lan_mac=$(mtd_get_mac_binary RF-EEPROM 0x4)
  		wan_mac=$(mtd_get_mac_binary RF-EEPROM 0x28)
 diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-index 6dd7fc7cef..7f66294ac5 100755
 --- a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
 +++ b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-@@ -38,6 +38,14 @@ platform_do_upgrade() {
+@@ -8,8 +8,42 @@
+ RAMFS_COPY_BIN='fw_printenv fw_setenv'
+ RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
+ 
+ platform_check_image() {
+ 	return 0
+ }
+ 
++xiaomi_miwifi_r3_boots_kernel_stock() {
++	local boot_mtd stock_mtd
++
++	boot_mtd="$(find_mtd_index Bootloader)"
++	stock_mtd="$(find_mtd_index kernel_stock)"
++	[ -n "$boot_mtd" ] && [ -n "$stock_mtd" ] || return 1
++
++	dd if="/dev/mtd${boot_mtd}" bs=64 count=1 2>/dev/null | grep -qi breed && return 0
++	dd if="/dev/mtd${boot_mtd}" 2>/dev/null | grep -qi pb-boot && return 0
++	dd if="/dev/mtd${stock_mtd}" bs=64 count=1 2>/dev/null | \
++		grep -o 'MIPS.*Linux' | grep -qiE 'OPENWRT|X-WRT'
++}
++
++xiaomi_miwifi_r3_do_upgrade() {
++	local tar_file="$1"
++	local cmd board_dir
++
++	if xiaomi_miwifi_r3_boots_kernel_stock; then
++		cmd="$(identify_if_gzip "$tar_file")cat"
++		board_dir="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-.*/$')"
++		board_dir="${board_dir%/}"
++		[ -n "$board_dir" ] || nand_do_upgrade_failed
++
++		echo "writing kernel to kernel_stock before updating UBI"
++		$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | mtd write - kernel_stock || {
++			echo "failed to write kernel_stock; aborting before UBI upgrade"
++			nand_do_upgrade_failed
++		}
++	fi
++
++	nand_do_upgrade "$tar_file"
++}
++
+ platform_do_upgrade() {
+ 	local board=$(board_name)
+ 
+@@ -38,6 +72,10 @@ platform_do_upgrade() {
  				of=/dev/mtdblock$idx
  		default_do_upgrade "$1"
  		;;
 +	xiaomi,miwifi-r3)
-+		# this make it compatible with breed
-+		dd if=/dev/mtd0 bs=64 count=1 2>/dev/null | grep -qi breed && CI_KERNPART_EXT="kernel_stock"
-+		dd if=/dev/mtd7 bs=64 count=1 2>/dev/null | grep -o MIPS.*Linux | grep -qEi "OPENWRT|X-WRT" && CI_KERNPART_EXT="kernel_stock"
-+		dd if=/dev/mtd7 bs=64 count=1 2>/dev/null | grep -o MIPS.*Linux | grep -qi NATCAP && CI_KERNPART_EXT="kernel_stock"
-+		dd if=/dev/mtd0 2>/dev/null | grep -qi pb-boot && CI_KERNPART_EXT="kernel_stock"
-+		nand_do_upgrade "$1"
++		xiaomi_miwifi_r3_do_upgrade "$1"
 +		;;
  	*)
  		default_do_upgrade "$1"
  		;;
+
 diff --git a/target/linux/ramips/mt7620/config-6.12 b/target/linux/ramips/mt7620/config-6.12
 index 62e49bc870..bf86abb68e 100644
 --- a/target/linux/ramips/mt7620/config-6.12

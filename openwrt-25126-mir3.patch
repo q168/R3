@@ -2374,7 +2374,7 @@ new file mode 100644
 index 0000000000..b94dc09479
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
-@@ -0,0 +0,240 @@
+@@ -0,0 +0,241 @@
 +#ifndef RT2880_NAND_H
 +#define RT2880_NAND_H
 +

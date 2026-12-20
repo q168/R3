@@ -1,6 +1,13 @@
 name: OpenWrt 25.12.6 - Xiaomi Mi Router 3 (MIR3)
 
 on:
+  push:
+    branches:
+      - fix/mir3-25.12.6-minimal-luci
+    paths:
+      - "config-openwrt_25126"
+      - "openwrt-25126-mir3.patch"
+      - ".github/workflows/R3-25.12.6.yml"
   workflow_dispatch:
 
 permissions:

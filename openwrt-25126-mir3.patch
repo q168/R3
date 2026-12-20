@@ -302,7 +302,7 @@ new file mode 100644
 index 0000000000..649e1267cf
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2134 @@
+@@ -0,0 +1,2167 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG
@@ -2238,6 +2238,39 @@ index 0000000000..649e1267cf
 +	// 5th byte is bad-block flag.
 +};
 +
++/*
++ * Linux 6.12 exposes NAND OOB layout through mtd_ooblayout_ops.
++ * Keep the legacy controller's byte positions private and publish them
++ * through the current MTD interface.
++ */
++static int ra_nand_ooblayout_ecc(struct mtd_info *mtd, int section,
++				 struct mtd_oob_region *region)
++{
++	if (section < 0 || section >= ra_oob_layout.eccbytes)
++		return -ERANGE;
++
++	region->offset = ra_oob_layout.eccpos[section];
++	region->length = 1;
++	return 0;
++}
++
++static int ra_nand_ooblayout_free(struct mtd_info *mtd, int section,
++				  struct mtd_oob_region *region)
++{
++	if (section < 0 || section >= ARRAY_SIZE(ra_oob_layout.oobfree) ||
++	    !ra_oob_layout.oobfree[section].length)
++		return -ERANGE;
++
++	region->offset = ra_oob_layout.oobfree[section].offset;
++	region->length = ra_oob_layout.oobfree[section].length;
++	return 0;
++}
++
++static const struct mtd_ooblayout_ops ra_nand_ooblayout_ops = {
++	.ecc = ra_nand_ooblayout_ecc,
++	.free = ra_nand_ooblayout_free,
++};
++
 +static int
 +mtk_nand_probe(struct platform_device *pdev)
 +{
@@ -2336,6 +2369,7 @@ index 0000000000..649e1267cf
 +	ranfc_mtd->writebufsize = ranfc_mtd->writesize;
 +	ranfc_mtd->oobsize 	= CFG_PAGE_OOBSIZE;
 +	ranfc_mtd->oobavail	= RA_CHIP_OOB_AVAIL;
++	mtd_set_ooblayout(ranfc_mtd, &ra_nand_ooblayout_ops);
 +	ranfc_mtd->name		= "ra_nfc";
 +	//ranfc_mtd->index
 +	//ranfc_mtd->ecclayout	= &ra_oob_layout;

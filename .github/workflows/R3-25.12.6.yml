@@ -1,4 +1,5 @@
 name: OpenWrt 25.12.6 - Xiaomi Mi Router 3 (MIR3)
+# Re-run validation against the corrected MIR3 patch.
 
 on:
   workflow_dispatch:

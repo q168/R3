@@ -11,3 +11,6 @@ CONFIG_TARGET_ROOTFS_SQUASHFS=y
 CONFIG_PACKAGE_luci=y
 CONFIG_PACKAGE_luci-ssl=y
 CONFIG_LUCI_LANG_zh_Hans=y
+
+# Also build a RAM-based recovery kernel image for testing.
+CONFIG_TARGET_ROOTFS_INITRAMFS=y

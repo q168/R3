@@ -2652,7 +2652,7 @@ index 208cb647d3..78c3b39422 100644
 diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
 --- a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
 +++ b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-@@ -8,7 +8,28 @@
+@@ -8,10 +8,48 @@
  RAMFS_COPY_BIN='fw_printenv fw_setenv'
  RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
  
@@ -2681,16 +2681,17 @@ diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/tar
 +		cmd="$(identify_if_gzip "$tar_file")cat"
 +		board_dir="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-.*/$')"
 +		board_dir="${board_dir%/}"
-		[ -n "$board_dir" ] || {
-			echo "sysupgrade archive has no board directory"
-			nand_do_upgrade_failed
-			return 1
-		}
++		[ -n "$board_dir" ] || {
++			echo "sysupgrade archive has no board directory"
++			nand_do_upgrade_failed
++			return 1
++		}
 +
 +		echo "writing kernel to kernel_stock before updating UBI"
 +		$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | mtd write - kernel_stock || {
 +			echo "failed to write kernel_stock; aborting before UBI upgrade"
 +			nand_do_upgrade_failed
++			return 1
 +		}
 +	fi
 +
@@ -2700,7 +2701,7 @@ diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/tar
  platform_do_upgrade() {
  	local board=$(board_name)
  
-@@ -38,6 +59,9 @@ platform_do_upgrade() {
+@@ -38,6 +76,9 @@ platform_do_upgrade() {
  				of=/dev/mtdblock$idx
  		default_do_upgrade "$1"
  		;;

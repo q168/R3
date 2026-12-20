@@ -1,6 +1,14 @@
 name: Validate MIR3 25.12.6 patch and config
 
 on:
+  push:
+    branches:
+      - fix/mir3-25.12.6-minimal-luci
+    paths:
+      - "config-openwrt_25126"
+      - "openwrt-25126-mir3.patch"
+      - ".github/workflows/R3-25.12.6.yml"
+      - ".github/workflows/validate-mir3-25.12.6.yml"
   pull_request:
     paths:
       - "config-openwrt_25126"
@@ -36,11 +44,11 @@ jobs:
           test "$(git describe --tags --exact-match)" = "v25.12.6"
           grep -q '^KERNEL_PATCHVER:=6.12$' target/linux/ramips/Makefile
 
-      - name: Install feeds
+      - name: Install required feeds
         working-directory: openwrt
         run: |
           ./scripts/feeds update packages luci
-          ./scripts/feeds install luci luci-ssl luci-i18n-base-zh-cn
+          ./scripts/feeds install luci luci-ssl
 
       - name: Apply MIR3 patch
         run: |
@@ -53,38 +61,16 @@ jobs:
         working-directory: openwrt
         run: |
           make defconfig
+          grep -E '^(CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
           grep -q '^CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_PACKAGE_luci=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
-          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
           ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
           ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
-          cp .config "$GITHUB_WORKSPACE/resolved.config"
-
-      - name: Upload resolved config
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-25.12.6-resolved-config
-          path: resolved.config
-          if-no-files-found: error
-          retention-days: 14
- .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
-          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
-          cp .config "$GITHUB_WORKSPACE/resolved.config"
-
-      - name: Upload resolved config
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-25.12.6-resolved-config
-          path: resolved.config
-          if-no-files-found: error
-          retention-days: 14
- .config
-          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
-          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          ! grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' "$GITHUB_WORKSPACE/config-openwrt_25126"
           cp .config "$GITHUB_WORKSPACE/resolved.config"
 
       - name: Upload resolved config

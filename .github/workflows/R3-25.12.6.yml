@@ -97,11 +97,7 @@ jobs:
           import json
           from pathlib import Path
           metadata = json.loads(Path("../firmware/sysupgrade.metadata.json").read_text())
-          devices = {
-              device
-              for profile in metadata.get("profiles", {}).values()
-              for device in profile.get("supported_devices", [])
-          }
+          devices = set(metadata.get("supported_devices", [])) | set(metadata.get("new_supported_devices", []))
           required = {"xiaomi,miwifi-r3", "xiaomi,mi-router-3"}
           missing = required - devices
           if missing:

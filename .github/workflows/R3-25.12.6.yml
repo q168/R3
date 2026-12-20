@@ -119,6 +119,23 @@ jobs:
               raise SystemExit(f"sysupgrade metadata is missing compatibility IDs: {sorted(missing)}")
           print("Verified supported_devices:", ", ".join(sorted(devices)))
           PY
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          Xiaomi Mi Router 3 / PB-BOOT - OpenWrt 25.12.6
+
+          pb-boot.bin:
+            One-time firmware image for the PB-BOOT recovery web interface.
+            Layout: kernel0 (4 MiB) + kernel1 (4 MiB) + UBI payload.
+            It does not contain or replace the Bootloader (mtd0).
+            Back up configuration first; the UBI contents and overlay are replaced.
+            Do not upload this file through normal LuCI sysupgrade.
+
+          *-sysupgrade.bin:
+            For subsequent upgrades from the installed MIR3 OpenWrt 25.12.6 system.
+            The board upgrade path targets PB-BOOT kernel0 (kernel_stock) and UBI.
+
+          Do not flash factory.bin or breed-factory.bin on this PB-BOOT device.
+          Verify sha256sums before using any image.
+          EOF
           (cd "$GITHUB_WORKSPACE/firmware" && sha256sum *.bin > sha256sums)
           cp .config "$GITHUB_WORKSPACE/firmware/build.config"
           git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"

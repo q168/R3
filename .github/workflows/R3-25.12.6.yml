@@ -27,7 +27,8 @@ jobs:
             build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev python3 python3-setuptools \
             python3-pyelftools rsync swig unzip zlib1g-dev file wget curl \
-            device-tree-compiler libelf-dev xsltproc zstd qemu-utils time libgmp3-dev libmpc-dev libmpfr-dev python3-yaml
+            device-tree-compiler libelf-dev xsltproc zstd qemu-utils time \
+            libgmp3-dev libmpc-dev libmpfr-dev python3-yaml
           sudo timedatectl set-timezone "$TZ"
 
       - name: Clone the exact OpenWrt release
@@ -57,159 +58,14 @@ jobs:
           make defconfig
           grep -q '^CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y
-      - name: Download sources
-        working-directory: openwrt
-        run: |
-          make download -j"$(nproc)"
-          find dl -size -1024c -print -delete
-
-      - name: Compile firmware
-        working-directory: openwrt
-        run: |
-          echo "Building MIR3 with $(nproc) threads"
-          make -j"$(nproc)"
-
-      - name: Verify expected MIR3 images
-        working-directory: openwrt
-        run: |
-          IMAGE_DIR="bin/targets/ramips/mt7620"
-          test -d "$IMAGE_DIR"
-          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
-          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
-          rm -rf "$IMAGE_DIR/packages"
-          mkdir -p "$GITHUB_WORKSPACE/firmware"
-          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
-          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
-          git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
-
-      - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-OpenWrt-25.12.6-${{ github.run_number }}
-          path: firmware/
-          if-no-files-found: error
-          retention-days: 30
- .config
-          grep -q '^CONFIG_PACKAGE_luci-ssl=y
-      - name: Download sources
-        working-directory: openwrt
-        run: |
-          make download -j"$(nproc)"
-          find dl -size -1024c -print -delete
-
-      - name: Compile firmware
-        working-directory: openwrt
-        run: |
-          echo "Building MIR3 with $(nproc) threads"
-          make -j"$(nproc)"
-
-      - name: Verify expected MIR3 images
-        working-directory: openwrt
-        run: |
-          IMAGE_DIR="bin/targets/ramips/mt7620"
-          test -d "$IMAGE_DIR"
-          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
-          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
-          rm -rf "$IMAGE_DIR/packages"
-          mkdir -p "$GITHUB_WORKSPACE/firmware"
-          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
-          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
-          git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
-
-      - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-OpenWrt-25.12.6-${{ github.run_number }}
-          path: firmware/
-          if-no-files-found: error
-          retention-days: 30
- .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-      - name: Download sources
-        working-directory: openwrt
-        run: |
-          make download -j"$(nproc)"
-          find dl -size -1024c -print -delete
-
-      - name: Compile firmware
-        working-directory: openwrt
-        run: |
-          echo "Building MIR3 with $(nproc) threads"
-          make -j"$(nproc)"
-
-      - name: Verify expected MIR3 images
-        working-directory: openwrt
-        run: |
-          IMAGE_DIR="bin/targets/ramips/mt7620"
-          test -d "$IMAGE_DIR"
-          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
-          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
-          rm -rf "$IMAGE_DIR/packages"
-          mkdir -p "$GITHUB_WORKSPACE/firmware"
-          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
-          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
-          git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
-
-      - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-OpenWrt-25.12.6-${{ github.run_number }}
-          path: firmware/
-          if-no-files-found: error
-          retention-days: 30
- .config
-          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y
-      - name: Download sources
-        working-directory: openwrt
-        run: |
-          make download -j"$(nproc)"
-          find dl -size -1024c -print -delete
-
-      - name: Compile firmware
-        working-directory: openwrt
-        run: |
-          echo "Building MIR3 with $(nproc) threads"
-          make -j"$(nproc)"
-
-      - name: Verify expected MIR3 images
-        working-directory: openwrt
-        run: |
-          IMAGE_DIR="bin/targets/ramips/mt7620"
-          test -d "$IMAGE_DIR"
-          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
-          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
-          rm -rf "$IMAGE_DIR/packages"
-          mkdir -p "$GITHUB_WORKSPACE/firmware"
-          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
-          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
-          git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
-
-      - name: Upload firmware artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-OpenWrt-25.12.6-${{ github.run_number }}
-          path: firmware/
-          if-no-files-found: error
-          retention-days: 30
- .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
           echo "MIR3 target, image formats, LuCI and minimal-build settings verified."
+          cp .config "$GITHUB_WORKSPACE/build.config"
 
       - name: Download sources
         working-directory: openwrt
@@ -229,11 +85,11 @@ jobs:
           IMAGE_DIR="bin/targets/ramips/mt7620"
           test -d "$IMAGE_DIR"
           find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
-          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          test -n "$(find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' -print -quit)"
+          test -n "$(find "$IMAGE_DIR" -type f -name '*kernel1.bin' -print -quit)"
+          test -n "$(find "$IMAGE_DIR" -type f -name '*rootfs0.bin' -print -quit)"
+          test -n "$(find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' -print -quit)"
+          test -n "$(find "$IMAGE_DIR" -type f -name '*breed-factory.bin' -print -quit)"
           rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"

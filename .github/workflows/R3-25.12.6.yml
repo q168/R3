@@ -54,7 +54,11 @@ jobs:
           git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
           git apply "$GITHUB_WORKSPACE/$PATCH_FILE"
           sh -n target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-          echo "Patch applied and platform upgrade script passed shell syntax validation."
+          sh -n target/linux/ramips/mt7620/base-files/lib/upgrade/mir3.sh
+          sh -n "$GITHUB_WORKSPACE/scripts/mir3-prepare-first-upgrade.sh"
+          sh -n "$GITHUB_WORKSPACE/scripts/mir3-upgrade-helper.sh"
+          cmp "$GITHUB_WORKSPACE/scripts/mir3-upgrade-helper.sh" target/linux/ramips/mt7620/base-files/lib/upgrade/mir3.sh
+          echo "Patch, first-upgrade installer, and shared helper passed shell syntax validation."
 
       - name: Configure build
         working-directory: openwrt

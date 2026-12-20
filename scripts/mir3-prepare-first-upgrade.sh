@@ -20,7 +20,7 @@ fail() {
 [ -f "$NAND" ] || fail "missing $NAND"
 [ -f "$STAGE2" ] || fail "missing $STAGE2"
 [ "$(cat /tmp/sysinfo/board_name 2>/dev/null)" = "xiaomi,mi-router-3" ] || fail "unexpected board name"
-grep -qi 'pb-boot' /dev/mtd0 || fail "PB-BOOT marker not found in Bootloader; refusing to patch"
+dd if=/dev/mtd0 2>/dev/null | grep -qi 'pb-boot' || fail "PB-BOOT marker not found in Bootloader; refusing to patch"
 grep -q '^mtd7: 00400000 .*"kernel_stock"$' /proc/mtd || fail "kernel_stock is not the expected mtd7 4 MiB partition"
 grep -q '^mtd8: 00400000 .*"kernel"$' /proc/mtd || fail "kernel is not the expected mtd8 4 MiB partition"
 grep -q '^mtd9: 07600000 .*"ubi"$' /proc/mtd || fail "UBI is not the expected mtd9 118 MiB partition"

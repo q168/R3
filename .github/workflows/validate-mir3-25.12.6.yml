@@ -39,7 +39,7 @@ jobs:
       - name: Install feeds
         working-directory: openwrt
         run: |
-          ./scripts/feeds update -a
+          ./scripts/feeds update packages luci
           ./scripts/feeds install luci luci-ssl luci-i18n-base-zh-cn
 
       - name: Apply MIR3 patch

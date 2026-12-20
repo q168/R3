@@ -53,7 +53,8 @@ jobs:
           cd openwrt
           git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
           git apply "$GITHUB_WORKSPACE/$PATCH_FILE"
-          echo "Patch applied successfully."
+          sh -n target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
+          echo "Patch applied and platform upgrade script passed shell syntax validation."
 
       - name: Configure build
         working-directory: openwrt

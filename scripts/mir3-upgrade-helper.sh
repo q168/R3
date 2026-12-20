@@ -138,7 +138,7 @@ xiaomi_miwifi_r3_do_upgrade() {
 
 	echo "kernel_stock verified; starting native NAND/UBI upgrade"
 	sync
-	if nand_do_flash_file "$tar_file"; then
+	if nand_do_flash_file "$tar_file" "$cmd"; then
 		nand_do_upgrade_success
 	else
 		echo "native NAND upgrade failed; restoring previous kernel_stock"

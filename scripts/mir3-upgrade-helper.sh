@@ -1,5 +1,3 @@
-# MIR3 NAND sysupgrade helpers, sourced by include /lib/upgrade.
-
 xiaomi_miwifi_r3_boots_kernel_stock() {
 	local boot_mtd stock_mtd
 
@@ -44,7 +42,7 @@ xiaomi_miwifi_r3_abort_upgrade() {
 
 xiaomi_miwifi_r3_do_upgrade() {
 	local tar_file="$1"
-	local cmd kernel_entry root_entry board_dir kernel_file backup readback
+	local cmd kernel_entry root_entry kernel_file backup readback
 	local kernel_size root_size stock_mtd stock_size expected actual
 
 	if ! xiaomi_miwifi_r3_boots_kernel_stock; then
@@ -65,87 +63,7 @@ xiaomi_miwifi_r3_do_upgrade() {
 	}
 
 	kernel_entry="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-[^/]*/kernel$')"
-	root_entry="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-[^/]*/root
-	[ -n "$kernel_entry" ] && [ "$root_entry" = "$board_dir/root" ] || {
-		echo "sysupgrade archive is missing kernel or root"
-		nand_do_upgrade_failed
-		return 1
-	}
-
-	kernel_file="/tmp/mir3-kernel.img"
-	backup="/tmp/mir3-kernel_stock.backup"
-	readback="/tmp/mir3-kernel_stock.readback"
-	rm -f "$kernel_file" "$backup" "$readback"
-	$cmd < "$tar_file" | tar xOf - "$kernel_entry" > "$kernel_file" || {
-		echo "failed to extract sysupgrade kernel"
-		nand_do_upgrade_failed
-		return 1
-	}
-	kernel_size="$(wc -c < "$kernel_file")"
-	root_size="$( ($cmd < "$tar_file" | tar xOf - "$root_entry" | wc -c) 2>/dev/null)"
-	case "$kernel_size:$root_size" in
-		*[!0-9:]*|:*|*:) echo "invalid kernel or root payload size"; nand_do_upgrade_failed; return 1 ;;
-	esac
-	[ "$kernel_size" -gt 0 ] && [ "$kernel_size" -le 4194304 ] && [ "$root_size" -gt 0 ] || {
-		echo "kernel/root payload size is invalid for MIR3 NAND layout"
-		nand_do_upgrade_failed
-		return 1
-	}
-
-	stock_mtd="$(find_mtd_index kernel_stock)"
-	[ -n "$stock_mtd" ] || {
-		echo "kernel_stock MTD partition not found"
-		nand_do_upgrade_failed
-		return 1
-	}
-	stock_size="$(awk -v dev="mtd${stock_mtd}:" '$1 == dev { print $2 }' /proc/mtd)"
-	[ "$stock_size" = "00400000" ] || {
-		echo "kernel_stock is not the expected 4 MiB partition"
-		nand_do_upgrade_failed
-		return 1
-	}
-
-	mtd dump kernel_stock > "$backup" || {
-		echo "failed to back up kernel_stock"
-		nand_do_upgrade_failed
-		return 1
-	}
-	[ "$(wc -c < "$backup")" -eq 4194304 ] || {
-		echo "kernel_stock backup is incomplete or contains unreadable blocks"
-		nand_do_upgrade_failed
-		return 1
-	}
-
-	echo "writing and verifying kernel_stock for PB-BOOT/Breed"
-	if ! mtd write "$kernel_file" kernel_stock; then
-		echo "kernel_stock write failed; restoring original kernel"
-		xiaomi_miwifi_r3_abort_upgrade "$backup"
-		return 1
-	fi
-	mtd dump kernel_stock > "$readback"
-	[ "$(wc -c < "$readback")" -eq 4194304 ] || {
-		echo "kernel_stock read-back is incomplete"
-		xiaomi_miwifi_r3_abort_upgrade "$backup"
-		return 1
-	}
-	expected="$(md5sum "$kernel_file" | awk '{print $1}')"
-	actual="$(head -c "$kernel_size" "$readback" | md5sum | awk '{print $1}')"
-	[ "$expected" = "$actual" ] || {
-		echo "kernel_stock read-back verification failed"
-		xiaomi_miwifi_r3_abort_upgrade "$backup"
-		return 1
-	}
-
-	echo "kernel_stock verified; starting native NAND/UBI upgrade"
-	sync
-	if nand_do_flash_file "$tar_file" "$cmd"; then
-		nand_do_upgrade_success
-	else
-		echo "native NAND upgrade failed; restoring previous kernel_stock"
-		xiaomi_miwifi_r3_abort_upgrade "$backup"
-	fi
-})"
-	board_dir="${kernel_entry%/kernel}"
+	root_entry="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-[^/]*/root$')"
 	[ -n "$kernel_entry" ] && [ -n "$root_entry" ] || {
 		echo "sysupgrade archive is missing kernel or root"
 		nand_do_upgrade_failed
@@ -218,7 +136,7 @@ xiaomi_miwifi_r3_do_upgrade() {
 
 	echo "kernel_stock verified; starting native NAND/UBI upgrade"
 	sync
-	if nand_do_flash_file "$tar_file"; then
+	if nand_do_flash_file "$tar_file" "$cmd"; then
 		nand_do_upgrade_success
 	else
 		echo "native NAND upgrade failed; restoring previous kernel_stock"

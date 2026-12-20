@@ -2624,5 +2624,4 @@ CONFIG_STRACE_NONE=y
 # end of Font-Utils
 # end of Xorg
 
-CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
 CONFIG_PACKAGE_luci=y

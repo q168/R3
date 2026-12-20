@@ -93,6 +93,7 @@ jobs:
           test -n "$(find "$IMAGE_DIR" -type f -name '*rootfs0.bin' -print -quit)"
           test -n "$(find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' -print -quit)"
           test -n "$(find "$IMAGE_DIR" -type f -name '*breed-factory.bin' -print -quit)"
+          test -n "$(find "$IMAGE_DIR" -type f -name '*pb-boot.bin' -print -quit)"
           rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"

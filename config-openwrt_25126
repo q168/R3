@@ -6,7 +6,6 @@ CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y
 
 # MIR3 image formats required by the build workflow
 CONFIG_TARGET_ROOTFS_SQUASHFS=y
-CONFIG_TARGET_ROOTFS_INITRAMFS=y
 
 # LuCI web interface with Simplified Chinese base translations
 CONFIG_PACKAGE_luci=y

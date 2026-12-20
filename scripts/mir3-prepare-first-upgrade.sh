@@ -74,17 +74,19 @@ END { if (seen != 1 || changed != 1) exit 1 }
 [ "$(grep -c '^[[:space:]]*RAMFS_COPY_BIN=' "$PLATFORM_TMP.1")" -eq 1 ] || fail "expected exactly one RAMFS_COPY_BIN assignment"
 sed "s|^[[:space:]]*RAMFS_COPY_BIN=.*|RAMFS_COPY_BIN='fw_printenv fw_setenv head'|" "$PLATFORM_TMP.1" > "$PLATFORM_TMP.2"
 
-if grep -q '^REQUIRE_IMAGE_METADATA=' "$PLATFORM_TMP.2"; then
-	sed 's/^REQUIRE_IMAGE_METADATA=.*/REQUIRE_IMAGE_METADATA=1/' "$PLATFORM_TMP.2" > "$PLATFORM_TMP.3"
-else
-	{ printf '%s\n' 'REQUIRE_IMAGE_METADATA=1'; cat "$PLATFORM_TMP.2"; } > "$PLATFORM_TMP.3"
-fi
+awk '
+BEGIN { done=0 }
+!done && /^REQUIRE_IMAGE_METADATA=/ { print "REQUIRE_IMAGE_METADATA=1"; done=1; next }
+{ print }
+END { if (!done) print "REQUIRE_IMAGE_METADATA=1" }
+' "$PLATFORM_TMP.2" > "$PLATFORM_TMP.3"
 
-if grep -q '^PART_NAME=firmware$' "$PLATFORM_TMP.3"; then
-	cp "$PLATFORM_TMP.3" "$PLATFORM_TMP"
-else
-	{ printf '%s\n' 'PART_NAME=firmware'; cat "$PLATFORM_TMP.3"; } > "$PLATFORM_TMP"
-fi
+awk '
+BEGIN { done=0 }
+!done && /^PART_NAME=/ { print "PART_NAME=firmware"; done=1; next }
+{ print }
+END { if (!done) print "PART_NAME=firmware" }
+' "$PLATFORM_TMP.3" > "$PLATFORM_TMP"
 
 sh -n "$PLATFORM_TMP" || fail "modified platform.sh failed shell syntax validation"
 grep -q 'xiaomi_miwifi_r3_do_upgrade "\$1"' "$PLATFORM_TMP" || fail "MIR3 upgrade dispatch was not installed"

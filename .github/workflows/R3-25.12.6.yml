@@ -42,7 +42,7 @@ jobs:
         working-directory: openwrt
         run: |
           ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          ./scripts/feeds install luci luci-ssl luci-i18n-base-zh-cn
 
       - name: Load MIR3 config and apply 25.12.6 patch
         run: |

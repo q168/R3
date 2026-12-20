@@ -2691,16 +2691,15 @@ index 208cb647d3..78c3b39422 100644
 diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
 --- a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
 +++ b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-@@ -8,0 +8,167 @@
-+PART_NAME=firmware
-+REQUIRE_IMAGE_METADATA=1
+@@ -8,10 +8,155 @@
+-RAMFS_COPY_BIN='fw_printenv fw_setenv'
 +RAMFS_COPY_BIN='fw_printenv fw_setenv head'
-+RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
-+
-+platform_check_image() {
-+	return 0
-+}
-+
+ RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
+ 
+ platform_check_image() {
+ 	return 0
+ }
+ 
 +xiaomi_miwifi_r3_boots_kernel_stock() {
 +	local boot_mtd stock_mtd
 +
@@ -2846,19 +2845,20 @@ diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/tar
 +		xiaomi_miwifi_r3_abort_upgrade "$backup"
 +	fi
 +}
-+
-+platform_do_upgrade() {
-+	local board=$(board_name)
-+
-+	case "$board" in
-+		xiaomi,mi-router-3|xiaomi,miwifi-r3)
-+			xiaomi_miwifi_r3_do_upgrade "$1"
-+			;;
-+	*)
-+		default_do_upgrade "$1"
+ platform_do_upgrade() {
+ 	local board=$(board_name)
+ 
+@@ -38,6 +183,9 @@ platform_do_upgrade() {
+ 				of=/dev/mtdblock$idx
+ 		default_do_upgrade "$1"
+ 		;;
++	xiaomi,mi-router-3|xiaomi,miwifi-r3)
++		xiaomi_miwifi_r3_do_upgrade "$1"
 +		;;
-+	esac
-+}
+ 	*)
+ 		default_do_upgrade "$1"
+ 		;;
+
 diff --git a/target/linux/ramips/mt7620/config-6.12 b/target/linux/ramips/mt7620/config-6.12
 index 62e49bc870..bf86abb68e 100644
 --- a/target/linux/ramips/mt7620/config-6.12

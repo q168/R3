@@ -7,6 +7,10 @@ on:
     branches:
       - work/mir3-25.12.6-safe-port
 
+concurrency:
+  group: mir3-25.12.6-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

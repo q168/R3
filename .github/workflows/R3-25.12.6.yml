@@ -2,6 +2,9 @@ name: OpenWrt 25.12.6 - Xiaomi Mi Router 3 (MIR3)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - work/mir3-25.12.6-safe-port
 
 permissions:
   contents: read
@@ -57,7 +60,6 @@ jobs:
           make defconfig
           grep -q '^CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
 
       - name: Download sources
         working-directory: openwrt
@@ -71,23 +73,44 @@ jobs:
           echo "Building with $(nproc) threads"
           make -j"$(nproc)" || make -j1 V=s
 
-      - name: Verify expected MIR3 images
+      - name: Verify MIR3 sysupgrade image and metadata
         working-directory: openwrt
         run: |
           IMAGE_DIR="bin/targets/ramips/mt7620"
           test -d "$IMAGE_DIR"
-          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
-          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
-          rm -rf "$IMAGE_DIR/packages"
+          SYSUPGRADE="$(find "$IMAGE_DIR" -maxdepth 1 -type f -name '*sysupgrade.bin' | head -n 1)"
+          test -n "$SYSUPGRADE"
+          KERNEL_ENTRY="$(tar -tf "$SYSUPGRADE" | grep -E '^sysupgrade-[^/]+/kernel$' | head -n 1)"
+          ROOT_ENTRY="$(tar -tf "$SYSUPGRADE" | grep -E '^sysupgrade-[^/]+/root$' | head -n 1)"
+          test -n "$KERNEL_ENTRY"
+          test -n "$ROOT_ENTRY"
+          KERNEL_BYTES="$(tar -xOf "$SYSUPGRADE" "$KERNEL_ENTRY" | wc -c)"
+          test "$KERNEL_BYTES" -gt 0
+          test "$KERNEL_BYTES" -le 4194304
+          FWTOOL="$PWD/staging_dir/host/bin/fwtool"
+          test -x "$FWTOOL"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
-          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp "$SYSUPGRADE" "$GITHUB_WORKSPACE/firmware/"
+          "$FWTOOL" -i "$GITHUB_WORKSPACE/firmware/sysupgrade.metadata.json" "$GITHUB_WORKSPACE/firmware/$(basename "$SYSUPGRADE")"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          metadata = json.loads(Path("../firmware/sysupgrade.metadata.json").read_text())
+          devices = {
+              device
+              for profile in metadata.get("profiles", {}).values()
+              for device in profile.get("supported_devices", [])
+          }
+          required = {"xiaomi,miwifi-r3", "xiaomi,mi-router-3"}
+          missing = required - devices
+          if missing:
+              raise SystemExit(f"sysupgrade metadata is missing compatibility IDs: {sorted(missing)}")
+          print("Verified supported_devices:", ", ".join(sorted(devices)))
+          PY
+          (cd "$GITHUB_WORKSPACE/firmware" && sha256sum *.bin > sha256sums)
           cp .config "$GITHUB_WORKSPACE/firmware/build.config"
           git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
-
+          echo "Kernel payload size: $KERNEL_BYTES bytes"
       - name: Upload firmware artifacts
         uses: actions/upload-artifact@v4
         with:

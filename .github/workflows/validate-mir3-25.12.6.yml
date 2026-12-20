@@ -61,25 +61,16 @@ jobs:
         working-directory: openwrt
         run: |
           make defconfig
-          grep -E '^(CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          grep -E '^(CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
           grep -q '^CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
           grep -q '^CONFIG_PACKAGE_luci=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
           grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
           ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
           ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y          cp .config "$GITHUB_WORKSPACE/resolved.config"
-
-      - name: Upload resolved config
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-25.12.6-resolved-config
-          path: resolved.config
-          if-no-files-found: error
-          retention-days: 14
- .config
           cp .config "$GITHUB_WORKSPACE/resolved.config"
 
       - name: Upload resolved config

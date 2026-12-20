@@ -339,11 +339,16 @@ index 0000000000..649e1267cf
 +#define MTD_MAX_ECCPOS_ENTRIES_LARGE	640
 +#endif
 +
-+struct nand_ecclayout {
++struct ra_nand_oobfree {
++	__u32 offset;
++	__u32 length;
++};
++
++struct ra_nand_ecclayout {
 +	__u32 eccbytes;
 +	__u32 eccpos[MTD_MAX_ECCPOS_ENTRIES_LARGE];
 +	__u32 oobavail;
-+	struct nand_oobfree oobfree[MTD_MAX_OOBFREE_ENTRIES_LARGE];
++	struct ra_nand_oobfree oobfree[MTD_MAX_OOBFREE_ENTRIES_LARGE];
 +};
 +
 +struct mtd_info *ranfc_mtd = NULL;
@@ -1684,7 +1689,7 @@ index 0000000000..649e1267cf
 +                   int mode, int ooboffs)
 +{
 +	size_t oobsize = 1<<ra->oob_shift;
-+	struct nand_oobfree *free;
++	struct ra_nand_oobfree *free;
 +	uint32_t woffs = ooboffs;
 +	int retsize = 0;
 +
@@ -1754,7 +1759,7 @@ index 0000000000..649e1267cf
 +		return size;
 +
 +	case MTD_OPS_AUTO_OOB: {
-+		struct nand_oobfree *free;
++		struct ra_nand_oobfree *free;
 +		uint32_t woffs = ooboffs;
 +
 +		if (ooboffs > ra->oob->oobavail)
@@ -2220,7 +2225,7 @@ index 0000000000..649e1267cf
 + * the init/exit section.
 + */
 +
-+static struct nand_ecclayout ra_oob_layout = {
++static struct ra_nand_ecclayout ra_oob_layout = {
 +	.eccbytes = CONFIG_ECC_BYTES,
 +	.eccpos = {5, 6, 7},
 +	.oobfree = {
@@ -2652,7 +2657,7 @@ index 0000000000..b94dc09479
 +	struct mutex hwcontrol;
 +	struct mutex *controller;
 +#endif
-+	struct nand_ecclayout	*oob;
++	struct ra_nand_ecclayout	*oob;
 +	int 	state;
 +	unsigned int 	buffers_page;
 +	char	*buffers; //[CFG_PAGESIZE + CFG_PAGE_OOBSIZE];

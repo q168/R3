@@ -302,7 +302,7 @@ new file mode 100644
 index 0000000000..649e1267cf
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2129 @@
+@@ -0,0 +1,2134 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG

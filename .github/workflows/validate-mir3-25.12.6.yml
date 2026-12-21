@@ -53,7 +53,7 @@ jobs:
           cat > openwrt/.config <<'EOF'
           # Minimal MIR3 configuration for OpenWrt 25.12.6
           CONFIG_TARGET_ramips=y
-          CONFIG_TARGET_ramips_mt7620=y
+          CONFIG_TARGET_ramips_mt7620_nand=y
           CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y
           CONFIG_TARGET_ROOTFS_SQUASHFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
@@ -71,7 +71,58 @@ jobs:
         run: |
           make defconfig
           grep -E '^(CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
-          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
+          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
           grep -q '^CONFIG_PACKAGE_luci=y$' .config

@@ -43,7 +43,7 @@ jobs:
           git fetch --depth 1 origin 9b2171e9c4934faed2e074f9075c26686b55b505
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "9b2171e9c4934faed2e074f9075c26686b55b505"
-          grep -qx '25.12.7' version
+          grep -Fq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.7)' include/version.mk
           grep -q '^KERNEL_PATCHVER:=6.12$' target/linux/ramips/Makefile
 
       - name: Install required feeds

@@ -73,18 +73,21 @@ jobs:
         working-directory: openwrt
         run: |
           make defconfig
-          grep -E '^(CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          grep -E '^(CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn|CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' .config || true
           grep -q '^CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
           grep -q '^CONFIG_PACKAGE_luci=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
           grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' .config
+          grep -q '^CONFIG_MTD_UBI=y$' .config
+          grep -q '^CONFIG_UBIFS_FS=y$' .config
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
           ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
           echo "MIR3 target, SquashFS, initramfs, LuCI, Simplified Chinese, NAND/UBI and minimal-build settings verified."
           cp .config "$GITHUB_WORKSPACE/build.config"
-
       - name: Download sources
         working-directory: openwrt
         run: |

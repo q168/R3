@@ -89,6 +89,9 @@ jobs:
           grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
           echo "=== rt2800-soc package definition ==="
           grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
           grep -n 'rt2800-soc' tmp/.config-package.in || true
           echo "=== NAND kernel config ==="
           grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
@@ -134,7 +137,9 @@ jobs:
           find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
-          grep -q '^kmod-rt2800-soc - ' "$IMAGE_DIR"/*.manifest
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
           rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"

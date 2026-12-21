@@ -84,6 +84,8 @@ jobs:
           grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
           echo "=== rt2800-soc package metadata ==="
           grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
           grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
           grep -n 'rt2800-soc' tmp/.config-package.in || true
           echo "=== NAND kernel config ==="

@@ -1,36 +1,35 @@
-# Actions-OpenWrt
+# Xiaomi Mi Router 3 (MIR3) — OpenWrt 25.12.7
 
-[![LICENSE](https://img.shields.io/github/license/mashape/apistatus.svg?style=flat-square&label=LICENSE)](https://github.com/P3TERX/Actions-OpenWrt/blob/master/LICENSE)
-![GitHub Stars](https://img.shields.io/github/stars/P3TERX/Actions-OpenWrt.svg?style=flat-square&label=Stars&logo=github)
-![GitHub Forks](https://img.shields.io/github/forks/P3TERX/Actions-OpenWrt.svg?style=flat-square&label=Forks&logo=github)
+This branch carries the MIR3-specific platform work on top of the exact upstream
+OpenWrt source commit:
 
-A template for building OpenWrt with GitHub Actions
+- Version: **25.12.7**
+- Upstream commit: [9b2171e9c4934faed2e074f9075c26686b55b505](https://github.com/openwrt/openwrt/commit/9b2171e9c4934faed2e074f9075c26686b55b505)
+- MIR3 work branch: `mir3/openwrt-25.12.7`
 
-## Usage
+## What is carried forward
 
-- Click the [Use this template](https://github.com/AlexPfaltz/MiR3_custom_firmware/generate) button to create a new repository.
-- Generate `.config` files using: 
-  [x-wrt](https://github.com/x-wrt/x-wrt) source code. ( You can change it through environment variables in the workflow file. )
-  or
-  Snapshot [OpenWRT](https://github.com/openwrt/openwrt) with [patch](https://github.com/AlexPfaltz/MiR3_custom_firmware/raw/main/patches/mir3.patch) made from X-WRT
-- Push `.config` file to the GitHub repository.
-- Select `Build OpenWrt` on the Actions page.
-- Click the `Run workflow` button.
-- When the build is complete, click the `Artifacts` button in the upper right corner of the Actions page to download the binaries.
+- Dedicated `ramips/mt7620_nand` subtarget for Xiaomi Mi Router 3.
+- MIR3 device tree, network setup, NAND image definitions and device-specific upgrade handling.
+- MT7620 NAND controller port for Linux 6.12, including OOB/ECC layout updates.
+- Minimal image configuration with LuCI, HTTPS and Simplified Chinese.
+- Explicit checks for the internal 2.4 GHz radio package and generated image manifest.
 
-## Tips
+## Build and validation
 
-- WiFi is turned off by default
-- X-Wrt http://192.168.15.1/ admin/admin(login/password)  ssh - root/admin(login/password)
-- OpenWrt http://192.168.1.1/
-- It may take a long time to create a `.config` file and build the OpenWrt firmware. Thus, before create repository to build your own firmware, you may check out if others have already built it which meet your needs by simply [search `Actions-Openwrt` in GitHub](https://github.com/search?q=Actions-openwrt).
-- Add some meta info of your built firmware (such as firmware architecture and installed packages) to your repository introduction, this will save others' time.
+GitHub Actions workflows:
 
-## Credits
+- `.github/workflows/validate-mir3-25.12.7.yml` — patch application and resolved configuration.
+- `.github/workflows/R3-25.12.7.yml` — full firmware build and image checks.
 
-- [OpenWrt](https://github.com/openwrt/openwrt)
-- [X-Wrt](https://github.com/x-wrt/x-wrt)
-- AlexPfaltz
-## License
+Both workflows fetch the exact upstream commit above. They do not track a moving branch or tag.
 
-[MIT](https://github.com/P3TERX/Actions-OpenWrt/blob/main/LICENSE) © [**P3TERX**](https://p3terx.com)
+## Hardware safety status
+
+A successful patch/configuration check or firmware build is not proof of safe device operation.
+NAND read/write/ECC, bad-block handling, Wi-Fi calibration, Ethernet, USB, boot selection,
+and recovery behavior still require controlled hardware validation.
+
+**Do not flash this experimental build yet.** First identify the installed bootloader and
+version, verify the actual MTD partition map and active kernel slot, make a complete NAND
+backup, and confirm a recovery path. Never overwrite the bootloader or factory calibration/MAC data.

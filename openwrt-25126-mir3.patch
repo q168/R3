@@ -589,7 +589,7 @@ new file mode 100644
 +RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
 +
 +platform_check_image() {
-+	return 0
++	nand_do_platform_check "xiaomi,miwifi-r3" "$1"
 +}
 +
 +# Only recognized bootloader signatures trigger the secondary kernel write.

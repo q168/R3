@@ -2674,7 +2674,7 @@ new file mode 100644
 +static int
 +mtk_nand_probe(struct platform_device *pdev)
 +{
-+	struct mtd_part_parser_data ppdata;
++	struct mtd_part_parser_data ppdata = {};
 +	struct ra_nand_chip *ra;
 +	int alloc_size, bbt_size, buffers_size, reg, err;
 +	unsigned char chip_mode = 12;

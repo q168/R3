@@ -75,12 +75,12 @@ jobs:
         working-directory: openwrt
         run: |
           rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
-make defconfig
+          make defconfig
           echo "=== Resolved MIR3 config ==="
           grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
           echo "=== Patched rt2800-soc Makefile definition ==="
-grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
-echo "=== rt2800-soc package definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
           grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
           grep -n 'rt2800-soc' tmp/.config-package.in || true
           echo "=== NAND kernel config ==="

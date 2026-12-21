@@ -2760,6 +2760,11 @@ new file mode 100644
 +	ra->erase_shift		= (CONFIG_PAGE_SIZE_BIT + CONFIG_NUMPAGE_PER_BLOCK_BIT);
 +	ra->badblockpos		= CONFIG_BAD_BLOCK_POS;
 +	if (is_nand_page_2048) {
++		/*
++		 * Four 512-byte ECC steps share the 64-byte OOB area. Each
++		 * 16-byte quarter stores its 3-byte Hamming code at +6..+8;
++		 * OOB byte 0 is reserved for the bad-block marker.
++		 */
 +		int i, j;
 +		int oob_quarter = CFG_PAGE_OOBSIZE / 4;
 +

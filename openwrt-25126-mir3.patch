@@ -511,7 +511,7 @@ diff --git a/target/linux/ramips/image/mt7620_nand.mk b/target/linux/ramips/imag
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/image/mt7620_nand.mk
-@@ -0,0 +1,22 @@
+@@ -0,0 +1,23 @@
 +#
 +# MT7620A NAND Profiles
 +#
@@ -582,7 +582,7 @@ diff --git a/target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh 
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +PART_NAME=firmware
 +REQUIRE_IMAGE_METADATA=1
 +RAMFS_COPY_BIN='fw_printenv fw_setenv'

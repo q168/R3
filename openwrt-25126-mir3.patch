@@ -677,7 +677,7 @@ diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c b/target/l
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2239 @@
+@@ -0,0 +1,2249 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG
@@ -2225,6 +2225,10 @@ new file mode 100644
 +	if (datalen == 0 && ooblen) {
 +		int len = ((ooblen + ops->ooboffs) + (ra->oob->oobavail - 1)) / ra->oob->oobavail * oobsize;
 +
++		/* Never let ordinary OOB writes erase a bad-block marker. */
++		if (nand_block_checkbad(ra, addr))
++			return -EIO;
++
 +		/* select chip, and check if it is write protected */
 +		if (nfc_enable_chip(ra, addr, 0))
 +			return -EIO;
@@ -2264,6 +2268,12 @@ new file mode 100644
 +		       __func__, i++, (unsigned int)addr, data, oob, datalen, ooblen, ops->ooboffs);
 +
 +		page = (int)((addr & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary
++
++		/* Refuse writes to blocks already marked bad. */
++		if (nand_block_checkbad(ra, addr)) {
++			printk(KERN_WARNING "nand_write: attempt to write a bad block at 0x%08x\\n", (unsigned int)addr);
++			return -EIO;
++		}
 +
 +		/* select chip, and check if it is write protected */
 +		if (nfc_enable_chip(ra, addr, 0))

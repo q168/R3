@@ -2225,12 +2225,12 @@ new file mode 100644
 +	if (datalen == 0 && ooblen) {
 +		int len = ((ooblen + ops->ooboffs) + (ra->oob->oobavail - 1)) / ra->oob->oobavail * oobsize;
 +
-+		/* Never let ordinary OOB writes erase a bad-block marker. */
-+		if (nand_block_checkbad(ra, addr))
-+			return -EIO;
-+
 +		/* select chip, and check if it is write protected */
 +		if (nfc_enable_chip(ra, addr, 0))
++			return -EIO;
++
++		/* Never let ordinary OOB writes erase a bad-block marker. */
++		if (nand_block_checkbad(ra, addr))
 +			return -EIO;
 +
 +		//FIXME, need sanity check of block boundary
@@ -2269,15 +2269,15 @@ new file mode 100644
 +
 +		page = (int)((addr & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary
 +
++		/* select chip, and check if it is write protected */
++		if (nfc_enable_chip(ra, addr, 0))
++			return -EIO;
++
 +		/* Refuse writes to blocks already marked bad. */
 +		if (nand_block_checkbad(ra, addr)) {
 +			printk(KERN_WARNING "nand_write: attempt to write a bad block at 0x%08x\\n", (unsigned int)addr);
 +			return -EIO;
 +		}
-+
-+		/* select chip, and check if it is write protected */
-+		if (nfc_enable_chip(ra, addr, 0))
-+			return -EIO;
 +
 +		// oob write
 +		if (ops->mode == MTD_OPS_AUTO_OOB) {

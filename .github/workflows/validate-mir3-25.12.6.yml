@@ -8,11 +8,6 @@ on:
       - "openwrt-25126-mir3.patch"
       - ".github/workflows/R3-25.12.6.yml"
       - ".github/workflows/validate-mir3-25.12.6.yml"
-  pull_request:
-    paths:
-      - "openwrt-25126-mir3.patch"
-      - ".github/workflows/R3-25.12.6.yml"
-      - ".github/workflows/validate-mir3-25.12.6.yml"
   workflow_dispatch:
 
 permissions:

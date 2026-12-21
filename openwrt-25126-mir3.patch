@@ -614,7 +614,7 @@ new file mode 100644
 +	fi
 +	if xiaomi_miwifi_r3_boots_kernel_stock; then
 +		local kernel_size
-+		kernel_size="$($cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | wc -c)"
++		kernel_size="$($cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | wc -c | tr -d '[:space:]')"
 +		case "$kernel_size" in
 +			''|*[!0-9]*) kernel_size=0 ;;
 +		esac

@@ -67,11 +67,15 @@ jobs:
           cd openwrt
           git apply --check "$GITHUB_WORKSPACE/openwrt-25126-mir3.patch"
           git apply "$GITHUB_WORKSPACE/openwrt-25126-mir3.patch"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
 
       - name: Resolve and verify minimal config
         working-directory: openwrt
         run: |
           make defconfig
+          grep -n -A4 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          grep -E '^CONFIG_PACKAGE_kmod-rt2800' .config || true
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config

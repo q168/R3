@@ -662,7 +662,7 @@ diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c b/target/l
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2230 @@
+@@ -0,0 +1,2235 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG

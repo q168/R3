@@ -138,7 +138,7 @@ jobs:
           - *sysupgrade.bin: upgrade only from a running, compatible OpenWrt MIR3
             installation after verifying the MTD layout and active boot slot.
           - *initramfs-kernel.bin: RAM-boot test image; use for initial hardware tests.
-          - *factory.bin: recovery-format firmware image; not a bootloader.
+          - *factory.bin: single-kernel recovery-format image; use only with a verified bootloader-specific procedure, not sysupgrade.
           - *breed-factory.bin: dual-kernel recovery-format firmware image for a
             verified PB-Boot/Breed recovery environment; not for stock U-Boot.
           - *kernel1.bin and *rootfs0.bin: split recovery artifacts, not standalone

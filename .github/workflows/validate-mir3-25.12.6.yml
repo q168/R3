@@ -59,6 +59,7 @@ jobs:
           CONFIG_TARGET_ROOTFS_SQUASHFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_kmod-rt2800-soc=y
           CONFIG_PACKAGE_luci-ssl=y
           CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
@@ -76,7 +77,52 @@ jobs:
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
           grep -q '^CONFIG_PACKAGE_luci=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-ssl=y          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y          grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ .config
           grep -q '^CONFIG_LUCI_LANG_zh_Hans=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
           KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"

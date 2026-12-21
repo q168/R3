@@ -15,6 +15,16 @@ OpenWrt source commit:
 - Minimal image configuration with LuCI, HTTPS and Simplified Chinese.
 - Explicit checks for the internal 2.4 GHz radio package and generated image manifest.
 
+## Wireless device mapping
+
+The current device tree and image package selection assume the stock dual-radio layout:
+
+- **2.4 GHz (MT7620A integrated WMAC):** `kmod-rt2800-soc`; the DTS maps its EEPROM to the `factory` NVMEM cell at offset `0x0000` (length `0x200`) and configures the PA pin states.
+- **5 GHz (PCIe MT7612E / MT76x2):** `kmod-mt76x2`; the DTS maps its EEPROM to `factory` offset `0x8000` (length `0x200`) and constrains the node to 5 GHz frequencies.
+- **Ethernet MAC:** the DTS reads six bytes at `factory` offset `0x28`.
+
+These are board-layout assumptions encoded in the current MIR3 DTS, not proof that every hardware revision has identical factory data. CI will verify that both radio driver stacks and their dependencies are present in the generated image manifest. Actual EEPROM contents, RF calibration, transmit power, both bands, and stability still require validation against a backup of the router's own factory partition on real hardware.
+
 ## Build and validation
 
 GitHub Actions workflows:

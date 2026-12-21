@@ -121,12 +121,34 @@ jobs:
           find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
           rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
           cp .config "$GITHUB_WORKSPACE/firmware/build.config"
           cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+MIR3 OpenWrt 25.12.6 - EXPERIMENTAL BUILD
+
+This build has passed configuration validation. Firmware compilation and
+hardware operation must be confirmed before any flash attempt.
+
+Images:
+- *sysupgrade.bin: upgrade only from a running, compatible OpenWrt MIR3
+  installation after verifying the MTD layout and active boot slot.
+- *initramfs-kernel.bin: RAM-boot test image; use for initial hardware tests.
+- *factory.bin: recovery-format firmware image; not a bootloader.
+- *breed-factory.bin: dual-kernel recovery-format firmware image for a
+  verified PB-Boot/Breed recovery environment; not for stock U-Boot.
+- *kernel1.bin and *rootfs0.bin: split recovery artifacts, not standalone
+  complete firmware images.
+
+Do not flash any image until the installed bootloader is positively
+identified and a full NAND backup/recovery path is available. Never erase
+or overwrite the factory calibration/MAC partition or the bootloader.
+The PR does not install or replace a bootloader.
+EOF
           git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
 
       - name: Upload firmware artifacts

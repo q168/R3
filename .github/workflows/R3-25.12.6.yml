@@ -1,6 +1,12 @@
 name: OpenWrt 25.12.6 - Xiaomi Mi Router 3 (MIR3)
 
 on:
+  push:
+    branches:
+      - fix/mir3-25.12.6-minimal-luci
+    paths:
+      - "openwrt-25126-mir3.patch"
+      - ".github/workflows/R3-25.12.6.yml"
   workflow_dispatch:
 
 permissions:
@@ -9,7 +15,6 @@ permissions:
 env:
   OPENWRT_REPO: https://github.com/openwrt/openwrt
   OPENWRT_TAG: v25.12.6
-  CONFIG_FILE: config-openwrt_25126
   PATCH_FILE: openwrt-25126-mir3.patch
   TZ: Asia/Taipei
 
@@ -22,12 +27,19 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # The hosted runner may contain a Microsoft apt feed that returns 403.
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && sudo grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
           sudo apt-get update
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
             build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
             gettext git libncurses-dev libssl-dev python3 python3-setuptools \
             python3-pyelftools rsync swig unzip zlib1g-dev file wget curl \
-            device-tree-compiler libelf-dev xsltproc zstd qemu-utils time libgmp3-dev libmpc-dev libmpfr-dev python3-yaml
+            device-tree-compiler libelf-dev xsltproc zstd qemu-utils time \
+            libgmp3-dev libmpc-dev libmpfr-dev python3-yaml
           sudo timedatectl set-timezone "$TZ"
 
       - name: Clone the exact OpenWrt release
@@ -37,27 +49,60 @@ jobs:
           test "$(git describe --tags --exact-match)" = "$OPENWRT_TAG"
           echo "OpenWrt source: $(git rev-parse HEAD)"
 
-      - name: Update and install feeds
+      - name: Update and install required feeds
         working-directory: openwrt
         run: |
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          ./scripts/feeds update packages luci
+          ./scripts/feeds install luci luci-ssl
 
-      - name: Load MIR3 config and apply 25.12.6 patch
+      - name: Create minimal MIR3 config and apply patch
         run: |
-          cp "$CONFIG_FILE" openwrt/.config
+          cat > openwrt/.config <<'EOF'
+          # Minimal MIR3 configuration for OpenWrt 25.12.6
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7620_nand=y
+          CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_kmod-rt2800-soc=y
+          CONFIG_PACKAGE_luci-ssl=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          EOF
           cd openwrt
           git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
           git apply "$GITHUB_WORKSPACE/$PATCH_FILE"
-          echo "Patch applied successfully."
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
+          grep -q '^KERNEL_PATCHVER:=6.12$' target/linux/ramips/Makefile
+          echo "MIR3 patch applied; isolated MT7620 NAND subtarget uses Linux 6.12."
 
       - name: Configure build
         working-directory: openwrt
         run: |
           make defconfig
-          grep -q '^CONFIG_TARGET_ramips_mt7620_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -n -A4 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          grep -E '^CONFIG_PACKAGE_kmod-rt2800' .config || true
+          grep -E '^(CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
 
       - name: Download sources
         working-directory: openwrt
@@ -74,18 +119,43 @@ jobs:
       - name: Verify expected MIR3 images
         working-directory: openwrt
         run: |
-          IMAGE_DIR="bin/targets/ramips/mt7620"
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
           test -d "$IMAGE_DIR"
           find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
           find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
-          find "$IMAGE_DIR" -type f -name '*-factory.bin' ! -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          grep -q '^kmod-rt2800-soc - ' "$IMAGE_DIR"/*.manifest
           rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
           cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.6 - EXPERIMENTAL BUILD
+          
+          This build has passed configuration validation. Firmware compilation and
+          hardware operation must be confirmed before any flash attempt.
+          
+          Images:
+          - *sysupgrade.bin: upgrade only from a running, compatible OpenWrt MIR3
+            installation after verifying the MTD layout and active boot slot.
+          - *initramfs-kernel.bin: RAM-boot test image; use for initial hardware tests.
+          - *factory.bin: single-kernel recovery-format image; use only with a verified bootloader-specific procedure, not sysupgrade.
+          - *breed-factory.bin: dual-kernel recovery-format candidate for
+            PB-Boot/Breed; upload compatibility is not yet tested on this device.
+            It is not for stock U-Boot.
+          - *kernel1.bin and *rootfs0.bin: split recovery artifacts, not standalone
+            complete firmware images.
+          
+          Do not flash any image until the installed bootloader is positively
+          identified and a full NAND backup/recovery path is available. Never erase
+          or overwrite the factory calibration/MAC partition or the bootloader.
+          The PR does not install or replace a bootloader.
+          EOF
           git rev-parse HEAD > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
 
       - name: Upload firmware artifacts

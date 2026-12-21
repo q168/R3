@@ -1,91 +1,3 @@
-diff --git a/package/base-files/files/lib/upgrade/nand.sh b/package/base-files/files/lib/upgrade/nand.sh
-index 4bf9fc993e..f9e29d8724 100644
---- a/package/base-files/files/lib/upgrade/nand.sh
-+++ b/package/base-files/files/lib/upgrade/nand.sh
-@@ -5,6 +5,7 @@
- 
- # 'kernel' partition or UBI volume on NAND contains the kernel
- CI_KERNPART="${CI_KERNPART:-kernel}"
-+CI_KERNPART_EXT="${CI_KERNPART_EXT}"
- 
- # 'ubi' partition on NAND contains UBI
- # If individual UBI volumes are on different partitions,
-@@ -317,11 +318,12 @@ nand_upgrade_tar() {
- 	local board_dir="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-.*/$')"
- 	board_dir="${board_dir%/}"
- 
--	local kernel_mtd kernel_length
-+	local kernel_mtd kernel_mtd_ext kernel_length
- 	if [ "$CI_KERNPART" != "none" ]; then
- 		kernel_mtd="$(find_mtd_index "$CI_KERNPART")"
- 		kernel_length=$( ($cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | wc -c) 2> /dev/null)
- 		[ "$kernel_length" = 0 ] && kernel_length=
-+		test -n "$CI_KERNPART_EXT" && kernel_mtd_ext="$(find_mtd_index "$CI_KERNPART_EXT")"
- 	fi
- 	local rootfs_length=$( ($cmd < "$tar_file" | tar xOf - "$board_dir/root" | wc -c) 2> /dev/null)
- 	[ "$rootfs_length" = 0 ] && rootfs_length=
-@@ -340,6 +342,9 @@ nand_upgrade_tar() {
- 			# Hence only invalidate kernel for now.
- 			dd if=/dev/zero bs=4096 count=1 2> /dev/null | \
- 				mtd write - "$CI_KERNPART"
-+			test -n "$CI_KERNPART_EXT" && \
-+			dd if=/dev/zero bs=4096 count=1 2> /dev/null | \
-+				mtd write - "$CI_KERNPART_EXT"
- 		else
- 			ubi_kernel_length="$kernel_length"
- 		fi
-@@ -360,9 +365,15 @@ nand_upgrade_tar() {
- 				flash_erase -j "/dev/mtd${kernel_mtd}" 0 0
- 				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
- 					nandwrite "/dev/mtd${kernel_mtd}" -
-+				test -n "$CI_KERNPART_EXT" && \
-+				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
-+					nandwrite "/dev/mtd${kernel_mtd_ext}" -
- 			else
- 				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
- 					mtd write - "$CI_KERNPART"
-+				test -n "$CI_KERNPART_EXT" && \
-+				$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | \
-+					mtd write - "$CI_KERNPART_EXT"
- 			fi
- 		else
- 			local ubidev="$( nand_find_ubi "${CI_KERN_UBIPART:-$CI_UBIPART}" )"
-@@ -431,6 +442,35 @@ nand_do_flash_file() {
- 
- nand_do_restore_config() {
- 	local conf_tar="/tmp/sysupgrade.tgz"
-+	overlay_dev=$(cat /.extroot-erase-ext4fs 2>/dev/null)
-+	if test -b "$overlay_dev"; then
-+		if [ -f "$conf_tar" ]; then
-+			mkdir -p /mnt
-+			if mount -t ext4 -o rw,noatime "$overlay_dev" /mnt; then
-+				cp -af "$conf_tar" "/mnt/sysupgrade.tgz"
-+				umount /mnt
-+			fi
-+		fi
-+		echo erase >"$overlay_dev"
-+		sync
-+	fi
-+	overlay_dev=$(cat /.extroot-erase-ubifs 2>/dev/null)
-+	if test -n "$overlay_dev"; then
-+		ubidev=${overlay_dev#/dev/}
-+		ubidev=${ubidev%_*}
-+		ubi_mknod /sys/class/ubi/$ubidev
-+		ubivol=$(nand_find_volume $ubidev extroot_overlay)
-+		overlay_dev=/dev/$ubivol
-+		if test -e "$overlay_dev"; then
-+			if mount -t ubifs -o rw,noatime "$overlay_dev" /mnt; then
-+				touch /mnt/.extroot-erase
-+				if [ -f "$conf_tar" ]; then
-+					cp -af "$conf_tar" "/mnt/sysupgrade.tgz"
-+				fi
-+				umount /mnt
-+			fi
-+		fi
-+	fi
- 	[ ! -f "$conf_tar" ] || nand_restore_config "$conf_tar"
- }
- 
 diff --git a/package/boot/uboot-tools/uboot-envtools/files/ramips b/package/boot/uboot-tools/uboot-envtools/files/ramips
 index b4b1ad4a65..b7a3e197af 100644
 --- a/package/boot/uboot-tools/uboot-envtools/files/ramips
@@ -297,12 +209,475 @@ index 0000000000..d8c21b4898
 +	};
 +    };
 +};
+diff --git a/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
+new file mode 100644
+index 0000000000..433860dd3b
+--- /dev/null
++++ b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
+@@ -0,0 +1,18 @@
++--- a/drivers/mtd/maps/Kconfig
+++++ b/drivers/mtd/maps/Kconfig
++@@ -378,4 +378,8 @@ config MTD_PISMO
++ 
++ 	  When built as a module, it will be called pismo.ko
++ 
+++config MTD_NAND_MT7620
+++	tristate "Support for NAND on Mediatek MT7620"
+++	depends on RALINK && SOC_MT7620
+++
++ endmenu
++--- a/drivers/mtd/maps/Makefile
+++++ b/drivers/mtd/maps/Makefile
++@@ -41,3 +41,4 @@ obj-$(CONFIG_MTD_PLATRAM)	+= plat-ram.o
++ obj-$(CONFIG_MTD_PLATRAM)	+= plat-ram.o
++ obj-$(CONFIG_MTD_VMU)		+= vmu-flash.o
++ obj-$(CONFIG_MTD_LANTIQ)	+= lantiq-flash.o
+++obj-$(CONFIG_MTD_NAND_MT7620)	+= ralink_nand.o
+diff --git a/target/linux/ramips/mt7620_nand/target.mk b/target/linux/ramips/mt7620_nand/target.mk
+new file mode 100644
+--- /dev/null
++++ b/target/linux/ramips/mt7620_nand/target.mk
+@@ -0,0 +1,15 @@
++#
++# Copyright (C) 2009 OpenWrt.org
++#
++
++SUBTARGET:=mt7620_nand
++BOARDNAME:=MT7620 based boards with NAND flash
++FEATURES+=usb nand ramdisk
++CPU_TYPE:=24kc
++
++DEFAULT_PACKAGES += kmod-rt2800-soc wpad-basic-mbedtls swconfig
++
++define Target/Description
++	Build firmware images for Ralink MT7620 based boards with parallel
++	NAND flash attached to the SoC's NAND controller.
++endef
+diff --git a/target/linux/ramips/mt7620_nand/config-6.12 b/target/linux/ramips/mt7620_nand/config-6.12
+new file mode 100644
+--- /dev/null
++++ b/target/linux/ramips/mt7620_nand/config-6.12
+@@ -0,0 +1,249 @@
++CONFIG_AR8216_PHY=y
++CONFIG_ARCH_32BIT_OFF_T=y
++CONFIG_ARCH_HIBERNATION_POSSIBLE=y
++CONFIG_ARCH_KEEP_MEMBLOCK=y
++CONFIG_ARCH_MMAP_RND_BITS_MAX=15
++CONFIG_ARCH_MMAP_RND_COMPAT_BITS_MAX=15
++CONFIG_ARCH_SUSPEND_POSSIBLE=y
++CONFIG_BLK_MQ_PCI=y
++CONFIG_CEVT_R4K=y
++CONFIG_CEVT_SYSTICK_QUIRK=y
++CONFIG_CLKSRC_MMIO=y
++CONFIG_CLK_MTMIPS=y
++CONFIG_CLONE_BACKWARDS=y
++CONFIG_CMDLINE="rootfstype=squashfs,jffs2"
++CONFIG_CMDLINE_BOOL=y
++# CONFIG_CMDLINE_OVERRIDE is not set
++CONFIG_COMMON_CLK=y
++CONFIG_COMPACT_UNEVICTABLE_DEFAULT=1
++CONFIG_COMPAT_32BIT_TIME=y
++CONFIG_CPU_GENERIC_DUMP_TLB=y
++CONFIG_CPU_HAS_DIEI=y
++CONFIG_CPU_HAS_PREFETCH=y
++CONFIG_CPU_HAS_RIXI=y
++CONFIG_CPU_HAS_SYNC=y
++CONFIG_CPU_LITTLE_ENDIAN=y
++CONFIG_CPU_MIPS32=y
++CONFIG_CPU_MIPS32_R2=y
++CONFIG_CPU_MIPSR2=y
++CONFIG_CPU_MIPSR2_IRQ_VI=y
++CONFIG_CPU_MITIGATIONS=y
++CONFIG_CPU_NEEDS_NO_SMARTMIPS_OR_MICROMIPS=y
++CONFIG_CPU_R4K_CACHE_TLB=y
++CONFIG_CPU_SUPPORTS_32BIT_KERNEL=y
++CONFIG_CPU_SUPPORTS_HIGHMEM=y
++CONFIG_CPU_SUPPORTS_MSA=y
++CONFIG_CRYPTO_ECB=y
++CONFIG_CRYPTO_LIB_BLAKE2S_GENERIC=y
++CONFIG_CRYPTO_LIB_GF128MUL=y
++CONFIG_CRYPTO_LIB_POLY1305_RSIZE=2
++CONFIG_CRYPTO_LIB_SHA1=y
++CONFIG_CRYPTO_LIB_UTILS=y
++CONFIG_CSRC_R4K=y
++CONFIG_DEBUG_INFO=y
++CONFIG_DEBUG_PINCTRL=y
++CONFIG_DMA_NEED_SYNC=y
++CONFIG_DMA_NONCOHERENT=y
++# CONFIG_DTB_MT7620A_EVAL is not set
++# CONFIG_DTB_OMEGA2P is not set
++CONFIG_DTB_RT_NONE=y
++# CONFIG_DTB_VOCORE2 is not set
++CONFIG_DTC=y
++CONFIG_EARLY_PRINTK=y
++CONFIG_ETHERNET_PACKET_MANGLE=y
++CONFIG_EXCLUSIVE_SYSTEM_RAM=y
++CONFIG_FIXED_PHY=y
++CONFIG_FORCE_NR_CPUS=y
++CONFIG_FS_IOMAP=y
++CONFIG_FUNCTION_ALIGNMENT=0
++CONFIG_FWNODE_MDIO=y
++CONFIG_FW_LOADER_PAGED_BUF=y
++CONFIG_FW_LOADER_SYSFS=y
++CONFIG_GENERIC_ATOMIC64=y
++CONFIG_GENERIC_CLOCKEVENTS=y
++CONFIG_GENERIC_CMOS_UPDATE=y
++CONFIG_GENERIC_CPU_AUTOPROBE=y
++CONFIG_GENERIC_GETTIMEOFDAY=y
++CONFIG_GENERIC_IDLE_POLL_SETUP=y
++CONFIG_GENERIC_IOMAP=y
++CONFIG_GENERIC_IRQ_CHIP=y
++CONFIG_GENERIC_IRQ_SHOW=y
++CONFIG_GENERIC_LIB_ASHLDI3=y
++CONFIG_GENERIC_LIB_ASHRDI3=y
++CONFIG_GENERIC_LIB_CMPDI2=y
++CONFIG_GENERIC_LIB_LSHRDI3=y
++CONFIG_GENERIC_LIB_UCMPDI2=y
++CONFIG_GENERIC_PCI_IOMAP=y
++CONFIG_GENERIC_PHY=y
++CONFIG_GENERIC_PINCONF=y
++CONFIG_GENERIC_SCHED_CLOCK=y
++CONFIG_GENERIC_SMP_IDLE_THREAD=y
++CONFIG_GENERIC_TIME_VSYSCALL=y
++CONFIG_GLOB=y
++CONFIG_GPIOLIB_IRQCHIP=y
++CONFIG_GPIO_CDEV=y
++CONFIG_GPIO_GENERIC=y
++# CONFIG_GPIO_MT7621 is not set
++CONFIG_GPIO_RALINK=y
++CONFIG_GPIO_WATCHDOG=y
++# CONFIG_GPIO_WATCHDOG_ARCH_INITCALL is not set
++CONFIG_HARDWARE_WATCHPOINTS=y
++CONFIG_HAS_DMA=y
++CONFIG_HAS_IOMEM=y
++CONFIG_HAS_IOPORT=y
++CONFIG_HAS_IOPORT_MAP=y
++CONFIG_HZ_PERIODIC=y
++CONFIG_ICPLUS_PHY=y
++CONFIG_INITRAMFS_SOURCE=""
++CONFIG_IRQCHIP=y
++CONFIG_IRQ_DOMAIN=y
++CONFIG_IRQ_FORCED_THREADING=y
++CONFIG_IRQ_INTC=y
++CONFIG_IRQ_MIPS_CPU=y
++CONFIG_IRQ_WORK=y
++CONFIG_LIBFDT=y
++# CONFIG_LIST_HARDENED is not set
++CONFIG_LOCK_DEBUGGING_SUPPORT=y
++CONFIG_MARVELL_PHY=y
++CONFIG_MDIO_BUS=y
++CONFIG_MDIO_DEVICE=y
++CONFIG_MDIO_DEVRES=y
++CONFIG_MFD_SYSCON=y
++CONFIG_MIGRATION=y
++CONFIG_MIPS=y
++CONFIG_MIPS_ASID_BITS=8
++CONFIG_MIPS_ASID_SHIFT=0
++CONFIG_MIPS_CLOCK_VSYSCALL=y
++# CONFIG_MIPS_CMDLINE_BUILTIN_EXTEND is not set
++# CONFIG_MIPS_CMDLINE_FROM_BOOTLOADER is not set
++CONFIG_MIPS_CMDLINE_FROM_DTB=y
++CONFIG_MIPS_L1_CACHE_SHIFT=5
++# CONFIG_MIPS_NO_APPENDED_DTB is not set
++CONFIG_MIPS_RAW_APPENDED_DTB=y
++CONFIG_MIPS_SPRAM=y
++CONFIG_MMU_LAZY_TLB_REFCOUNT=y
++CONFIG_MODULES_USE_ELF_REL=y
++# CONFIG_MT7621_WDT is not set
++# CONFIG_MTD_CFI_INTELEXT is not set
++CONFIG_MTD_CMDLINE_PARTS=y
++# CONFIG_MTD_PARSER_TPLINK_SAFELOADER is not set
++CONFIG_MTD_PHYSMAP=y
++CONFIG_MTD_SPI_NOR=y
++CONFIG_MTD_SPI_NOR_USE_VARIABLE_ERASE=y
++CONFIG_MTD_SPLIT_JIMAGE_FW=y
++CONFIG_MTD_SPLIT_SEAMA_FW=y
++CONFIG_MTD_SPLIT_TPLINK_FW=y
++CONFIG_MTD_SPLIT_UIMAGE_FW=y
++CONFIG_MTD_VIRT_CONCAT=y
++CONFIG_NEED_DMA_MAP_STATE=y
++CONFIG_NEED_PER_CPU_KM=y
++CONFIG_NET_EGRESS=y
++CONFIG_NET_INGRESS=y
++CONFIG_NET_RALINK_GSW_MT7620=y
++CONFIG_NET_RALINK_MDIO=y
++CONFIG_NET_RALINK_MDIO_MT7620=y
++CONFIG_NET_RALINK_MT7620=y
++# CONFIG_NET_RALINK_RT3050 is not set
++CONFIG_NET_RALINK_SOC=y
++CONFIG_NET_SELFTESTS=y
++# CONFIG_NET_SWITCHDEV is not set
++# CONFIG_NET_VENDOR_MEDIATEK is not set
++CONFIG_NET_VENDOR_RALINK=y
++CONFIG_NET_XGRESS=y
++CONFIG_NO_GENERIC_PCI_IOPORT_MAP=y
++CONFIG_NVMEM=y
++CONFIG_NVMEM_LAYOUTS=y
++CONFIG_OF=y
++CONFIG_OF_ADDRESS=y
++CONFIG_OF_EARLY_FLATTREE=y
++CONFIG_OF_FLATTREE=y
++CONFIG_OF_GPIO=y
++CONFIG_OF_IRQ=y
++CONFIG_OF_KOBJ=y
++CONFIG_OF_MDIO=y
++CONFIG_PAGE_POOL=y
++CONFIG_PAGE_SIZE_LESS_THAN_256KB=y
++CONFIG_PAGE_SIZE_LESS_THAN_64KB=y
++CONFIG_PCI=y
++CONFIG_PCI_DOMAINS=y
++CONFIG_PCI_DRIVERS_LEGACY=y
++CONFIG_PERF_USE_VMALLOC=y
++CONFIG_PGTABLE_LEVELS=2
++CONFIG_PHYLIB=y
++CONFIG_PHYLIB_LEDS=y
++# CONFIG_PHY_MT7621_PCI is not set
++CONFIG_PHY_RALINK_USB=y
++CONFIG_PINCTRL=y
++# CONFIG_PINCTRL_AW9523 is not set
++CONFIG_PINCTRL_MT7620=y
++# CONFIG_PINCTRL_MT76X8 is not set
++CONFIG_PINCTRL_MTK_MTMIPS=y
++# CONFIG_PINCTRL_SINGLE is not set
++CONFIG_PTP_1588_CLOCK_OPTIONAL=y
++CONFIG_RALINK=y
++CONFIG_RALINK_TIMER=y
++CONFIG_RALINK_WDT=y
++CONFIG_RANDSTRUCT_NONE=y
++CONFIG_RATIONAL=y
++CONFIG_REGMAP=y
++CONFIG_REGMAP_MMIO=y
++CONFIG_REGULATOR=y
++CONFIG_REGULATOR_FIXED_VOLTAGE=y
++CONFIG_RESET_CONTROLLER=y
++CONFIG_SERIAL_8250_RT288X=y
++CONFIG_SERIAL_MCTRL_GPIO=y
++CONFIG_SERIAL_OF_PLATFORM=y
++CONFIG_SOC_BUS=y
++CONFIG_SOC_MT7620=y
++# CONFIG_SOC_MT7621 is not set
++# CONFIG_SOC_RT288X is not set
++# CONFIG_SOC_RT305X is not set
++# CONFIG_SOC_RT3883 is not set
++CONFIG_SPI=y
++CONFIG_SPI_MASTER=y
++CONFIG_SPI_MEM=y
++# CONFIG_SPI_MT7621 is not set
++CONFIG_SPI_RT2880=y
++# CONFIG_SQUASHFS_COMPILE_DECOMP_MULTI_PERCPU is not set
++CONFIG_SQUASHFS_COMPILE_DECOMP_SINGLE=y
++CONFIG_SQUASHFS_DECOMP_SINGLE=y
++CONFIG_SWCONFIG=y
++CONFIG_SWCONFIG_LEDS=y
++CONFIG_SWPHY=y
++CONFIG_SYSCTL_EXCEPTION_TRACE=y
++CONFIG_SYS_HAS_CPU_MIPS32_R2=y
++CONFIG_SYS_HAS_EARLY_PRINTK=y
++CONFIG_SYS_SUPPORTS_32BIT_KERNEL=y
++CONFIG_SYS_SUPPORTS_ARBIT_HZ=y
++CONFIG_SYS_SUPPORTS_LITTLE_ENDIAN=y
++CONFIG_SYS_SUPPORTS_MIPS16=y
++CONFIG_SYS_SUPPORTS_ZBOOT=y
++CONFIG_TARGET_ISA_REV=2
++CONFIG_TICK_CPU_ACCOUNTING=y
++CONFIG_TIMER_OF=y
++CONFIG_TIMER_PROBE=y
++CONFIG_TINY_SRCU=y
++CONFIG_USB_SUPPORT=y
++CONFIG_USE_OF=y
++CONFIG_WATCHDOG_CORE=y
++CONFIG_ZBOOT_LOAD_ADDRESS=0x0
++CONFIG_CRC16=y
++CONFIG_CRYPTO_ACOMP2=y
++CONFIG_CRYPTO_DEFLATE=y
++CONFIG_CRYPTO_HASH_INFO=y
++CONFIG_CRYPTO_LZO=y
++CONFIG_LZO_COMPRESS=y
++CONFIG_LZO_DECOMPRESS=y
++CONFIG_MTD_NAND_MT7620=y
++CONFIG_MTD_UBI=y
++CONFIG_MTD_UBI_BEB_LIMIT=20
++CONFIG_MTD_UBI_BLOCK=y
++CONFIG_MTD_UBI_WL_THRESHOLD=4096
++CONFIG_SGL_ALLOC=y
++CONFIG_UBIFS_ATIME_SUPPORT=y
++CONFIG_UBIFS_FS=y
++CONFIG_UBIFS_FS_ADVANCED_COMPR=y
++CONFIG_UBIFS_FS_LZO=y
++CONFIG_UBIFS_FS_ZLIB=y
++CONFIG_ZLIB_DEFLATE=y
++CONFIG_ZLIB_INFLATE=y
+diff --git a/target/linux/ramips/image/mt7620_nand.mk b/target/linux/ramips/image/mt7620_nand.mk
+new file mode 100644
+--- /dev/null
++++ b/target/linux/ramips/image/mt7620_nand.mk
+@@ -0,0 +1,23 @@
++#
++# MT7620A NAND Profiles
++#
++
++define Device/xiaomi_miwifi-r3
++  SOC := mt7620a
++  BLOCKSIZE := 128k
++  PAGESIZE := 2048
++  KERNEL_SIZE := 4096k
++  IMAGE_SIZE := 32768k
++  UBINIZE_OPTS := -E 5
++  IMAGES += kernel1.bin rootfs0.bin factory.bin breed-factory.bin
++  IMAGE/kernel1.bin := append-kernel | check-size $$$$(KERNEL_SIZE)
++  IMAGE/rootfs0.bin := append-ubi | check-size
++  IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
++  IMAGE/breed-factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
++  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
++  DEVICE_VENDOR := Xiaomi
++  DEVICE_MODEL := Mi Router R3
++  DEVICE_PACKAGES := kmod-mt76x2 kmod-usb2 kmod-usb-ohci uboot-envtools
++  SUPPORTED_DEVICES += xiaomi,miwifi-r3
++endef
++TARGET_DEVICES += xiaomi_miwifi-r3
+diff --git a/target/linux/ramips/mt7620_nand/base-files/etc/board.d/02_network b/target/linux/ramips/mt7620_nand/base-files/etc/board.d/02_network
+new file mode 100644
+--- /dev/null
++++ b/target/linux/ramips/mt7620_nand/base-files/etc/board.d/02_network
+@@ -0,0 +1,38 @@
++. /lib/functions.sh
++. /lib/functions/uci-defaults.sh
++. /lib/functions/system.sh
++
++ramips_setup_interfaces()
++{
++	local board="$1"
++	case $board in
++	xiaomi,miwifi-r3)
++		ucidef_add_switch "switch0" \
++			"1:lan" "4:lan" "0:wan" "6@eth0"
++		;;
++	esac
++}
++
++ramips_setup_macs()
++{
++	local board="$1"
++	local lan_mac=""
++	local wan_mac=""
++	local label_mac=""
++	case $board in
++	xiaomi,miwifi-r3)
++		wan_mac=$(mtd_get_mac_binary factory 0x28)
++		lan_mac=$(macaddr_setbit_la "$wan_mac")
++		;;
++	esac
++	[ -n "$lan_mac" ] && ucidef_set_interface_macaddr "lan" $lan_mac
++	[ -n "$wan_mac" ] && ucidef_set_interface_macaddr "wan" $wan_mac
++	[ -n "$label_mac" ] && ucidef_set_label_macaddr $label_mac
++}
++
++board_config_update
++board=$(board_name)
++ramips_setup_interfaces $board
++ramips_setup_macs $board
++board_config_flush
++exit 0
+diff --git a/target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh b/target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh
+new file mode 100644
+--- /dev/null
++++ b/target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh
+@@ -0,0 +1,54 @@
++PART_NAME=firmware
++REQUIRE_IMAGE_METADATA=1
++RAMFS_COPY_BIN='fw_printenv fw_setenv'
++RAMFS_COPY_DATA='/etc/fw_env.config /var/lock/fw_printenv.lock'
++
++platform_check_image() {
++	nand_do_platform_check "xiaomi,miwifi-r3" "$1"
++}
++
++# Only recognized bootloader signatures trigger the secondary kernel write.
++# MIR3 guides call the recovery UI "pd-boot", while the installed
++# PandoraBox bootloader image is commonly named "pb-boot".
++xiaomi_miwifi_r3_boots_kernel_stock() {
++	local boot="/dev/mtd$(find_mtd_index Bootloader)"
++	local slot="/dev/mtd$(find_mtd_index kernel_stock)"
++	dd if="$boot" bs=64 count=1 2>/dev/null | grep -qi breed && return 0
++	dd if="$slot" bs=64 count=1 2>/dev/null | grep -o 'MIPS.*Linux' | grep -qi X-WRT && return 0
++	dd if="$boot" 2>/dev/null | grep -Eqi 'p[bd]-boot|pandorabox'
++}
++
++xiaomi_miwifi_r3_do_upgrade() {
++	local tar_file="$1"
++	local cmd="$(identify_if_gzip "$tar_file")cat"
++	local board_dir="$($cmd < "$tar_file" | tar tf - | grep -m 1 '^sysupgrade-.*/')"
++	board_dir="${board_dir%/}"
++	if [ -z "$board_dir" ]; then
++		echo "invalid sysupgrade archive: board directory missing"
++		nand_do_upgrade_failed
++	fi
++	if xiaomi_miwifi_r3_boots_kernel_stock; then
++		local kernel_size
++		kernel_size="$($cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | wc -c | tr -d '[:space:]')"
++		case "$kernel_size" in
++			''|*[!0-9]*) kernel_size=0 ;;
++		esac
++		if [ "$kernel_size" -le 0 ] || [ "$kernel_size" -gt 4194304 ]; then
++			echo "invalid kernel member for kernel_stock (size: $kernel_size)"
++			nand_do_upgrade_failed
++		fi
++		echo "writing kernel to kernel_stock as well"
++		$cmd < "$tar_file" | tar xOf - "$board_dir/kernel" | mtd write - kernel_stock || {
++			echo "failed to write kernel_stock"
++			nand_do_upgrade_failed
++		}
++	fi
++	nand_do_upgrade "$tar_file"
++}
++
++platform_do_upgrade() {
++	case "$(board_name)" in
++	xiaomi,miwifi-r3) xiaomi_miwifi_r3_do_upgrade "$1" ;;
++	*) default_do_upgrade "$1" ;;
++	esac
++}
+diff --git a/target/linux/ramips/Makefile b/target/linux/ramips/Makefile
+--- a/target/linux/ramips/Makefile
++++ b/target/linux/ramips/Makefile
+@@ -7,5 +7,5 @@
+ ARCH:=mipsel
+ BOARD:=ramips
+ BOARDNAME:=MediaTek Ralink MIPS
+-SUBTARGETS:=mt7620 mt7621 mt76x8 rt288x rt305x rt3883
++SUBTARGETS:=mt7620 mt7620_nand mt7621 mt76x8 rt288x rt305x rt3883
+ FEATURES:=squashfs gpio
+diff --git a/package/kernel/mac80211/ralink.mk b/package/kernel/mac80211/ralink.mk
+--- a/package/kernel/mac80211/ralink.mk
++++ b/package/kernel/mac80211/ralink.mk
+@@ -104,9 +104,9 @@
+ endef
+ 
+ define KernelPackage/rt2800-soc
+ $(call KernelPackage/rt2x00/Default)
+-  DEPENDS += @(TARGET_ramips_rt288x||TARGET_ramips_rt305x||TARGET_ramips_rt3883||TARGET_ramips_mt7620) +kmod-rt2800-mmio +kmod-rt2800-lib
++  DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib
+   TITLE += (RT28xx/RT3xxx SoC)
+   FILES := $(PKG_BUILD_DIR)/drivers/net/wireless/ralink/rt2x00/rt2800soc.ko
+   AUTOLOAD:=$(call AutoProbe,rt2800soc)
+ endef
+diff --git a/target/linux/ramips/image/lzma-loader/src/Makefile b/target/linux/ramips/image/lzma-loader/src/Makefile
+--- a/target/linux/ramips/image/lzma-loader/src/Makefile
++++ b/target/linux/ramips/image/lzma-loader/src/Makefile
+@@ -58,7 +58,7 @@
+ ifeq ($(strip $(SUBTARGET)),)
+ $(error "Please specify a SUBTARGET!")
+ endif
+ 
+-ifeq ($(strip $(SUBTARGET)),mt7620)
++ifneq ($(filter mt7620 mt7620_nand,$(strip $(SUBTARGET))),)
+ CFLAGS	+= -DSOC_MT7620
+ endif
 diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
 new file mode 100644
-index 0000000000..649e1267cf
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2129 @@
+@@ -0,0 +1,2249 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG
@@ -339,11 +714,16 @@ index 0000000000..649e1267cf
 +#define MTD_MAX_ECCPOS_ENTRIES_LARGE	640
 +#endif
 +
-+struct nand_ecclayout {
++struct ra_nand_oobfree {
++	__u32 offset;
++	__u32 length;
++};
++
++struct ra_nand_ecclayout {
 +	__u32 eccbytes;
 +	__u32 eccpos[MTD_MAX_ECCPOS_ENTRIES_LARGE];
 +	__u32 oobavail;
-+	struct nand_oobfree oobfree[MTD_MAX_OOBFREE_ENTRIES_LARGE];
++	struct ra_nand_oobfree oobfree[MTD_MAX_OOBFREE_ENTRIES_LARGE];
 +};
 +
 +struct mtd_info *ranfc_mtd = NULL;
@@ -418,9 +798,9 @@ index 0000000000..649e1267cf
 +
 +	retry = READ_STATUS_RETRY;
 +	while ((ra_inl(NFC_INT_ST) & 0x02) != 0x02 && retry--);
-+	if (retry <= 0) {
++	if (!(ra_inl(NFC_INT_ST) & 0x02)) {
 +		printk("nfc_all_reset: clean buffer fail \n");
-+		return -1;
++		return -EIO;
 +	}
 +
 +	retry = READ_STATUS_RETRY;
@@ -428,9 +808,12 @@ index 0000000000..649e1267cf
 +		udelay(1);
 +	}
 +
-+	nfc_chip_reset();
++	if (ra_inl(NFC_STATUS) & 0x1) {
++		printk("nfc_all_reset: controller busy \n");
++		return -EIO;
++	}
 +
-+	return 0;
++	return nfc_chip_reset() ? -EIO : 0;
 +}
 +
 +/** NOTICE: only called by nfc_wait_ready().
@@ -468,9 +851,9 @@ index 0000000000..649e1267cf
 +	} while (!(int_st & INT_ST_RX_BUF_RDY) && retry--);
 +
 +	if (!(int_st & INT_ST_RX_BUF_RDY)) {
-+		printk("nfc_read_status: NFC fail, int_st(%x), retry:%x. nfc:%x, reset nfc and flash. \n",
++		printk("nfc_read_status: NFC fail, int_st(%x), retry:%x. nfc:%x. \n",
 +		       int_st, retry, nfc_st);
-+		nfc_all_reset();
++		/* Reset also reads status; do not recurse on a persistent timeout. */
 +		*status = NAND_STATUS_FAIL;
 +		return -1;
 +	}
@@ -868,7 +1251,8 @@ index 0000000000..649e1267cf
 +	BUG_ON ((unsigned int)(((offs + len) >> ra->oob_shift) + page) >
 +	        ((page + pages_perblock) & ~(pages_perblock-1))); //block boundry
 +
-+	use_gdma = flags & FLAG_USE_GDMA;
++	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
++	use_gdma = 0;
 +	ecc_en = flags & FLAG_ECC_EN;
 +	bus_addr = (page << (CFG_COLUMN_ADDR_CYCLE*8)) | (offs & ((1<<CFG_COLUMN_ADDR_CYCLE*8) - 1));
 +
@@ -918,7 +1302,8 @@ index 0000000000..649e1267cf
 +	BUG_ON ((unsigned int)(((offs + len) >> ra->oob_shift) + page) >
 +	        ((page + pages_perblock) & ~(pages_perblock-1))); //block boundry
 +
-+	use_gdma = flags & FLAG_USE_GDMA;
++	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
++	use_gdma = 0;
 +	bus_addr = (page << (CFG_COLUMN_ADDR_CYCLE*8)) | (offs & ((1<<CFG_COLUMN_ADDR_CYCLE*8) - 1));
 +
 +	if (is_nand_page_2048) {
@@ -952,6 +1337,11 @@ index 0000000000..649e1267cf
 +
 +int nfc_read_page(struct ra_nand_chip *ra, char *buf, int page, int flags);
 +int nfc_write_page(struct ra_nand_chip *ra, char *buf, int page, int flags);
++
++/* bits corrected during the current mtd read op; reported to mtd core so
++ * UBI scrubs (rewrites) pages that develop retention bitflips instead of
++ * re-correcting them on every read forever. Serialized by nand_get_device. */
++static int ranfc_ecc_corrected;
 +
 +
 +#if !defined (WORKAROUND_RX_BUF_OV)
@@ -1086,6 +1476,7 @@ index 0000000000..649e1267cf
 +				{
 +					pBuf[bytes] = pBuf[bytes] ^ (1 << bits);
 +					printk("1. correct byte %d, bit %d!\n", bytes, bits);
++					ranfc_ecc_corrected++;
 +				}
 +				else
 +				{
@@ -1103,6 +1494,7 @@ index 0000000000..649e1267cf
 +				{
 +					pBuf[bytes] = pBuf[bytes] ^ (1 << bits);
 +					printk("2. correct byte %d, bit %d!\n", bytes, bits);
++					ranfc_ecc_corrected++;
 +				}
 +				else
 +				{
@@ -1119,6 +1511,7 @@ index 0000000000..649e1267cf
 +				{
 +					pBuf[bytes] = pBuf[bytes] ^ (1 << bits);
 +					printk("3. correct byte %d, bit %d!\n", bytes, bits);
++					ranfc_ecc_corrected++;
 +				}
 +				else
 +				{
@@ -1135,6 +1528,7 @@ index 0000000000..649e1267cf
 +				{
 +					pBuf[bytes] = pBuf[bytes] ^ (1 << bits);
 +					printk("4. correct byte %d, bit %d!\n", bytes, bits);
++					ranfc_ecc_corrected++;
 +				}
 +				else
 +				{
@@ -1142,6 +1536,8 @@ index 0000000000..649e1267cf
 +					return -1;
 +				}
 +			}
++			if (mode == FL_READING)
++				return -EUCLEAN;
 +		}
 +
 +	}
@@ -1197,7 +1593,7 @@ index 0000000000..649e1267cf
 +		if (ra->sandbox_page == 0)
 +			return 0;
 +
-+		ret = nfc_write_page(ra, buf, ra->sandbox_page, FLAG_USE_GDMA | FLAG_ECC_EN);
++		ret = nfc_write_page(ra, buf, ra->sandbox_page, FLAG_ECC_EN);
 +		if (ret != 0) {
 +			printk("%s, fail write sandbox_page \n", __func__);
 +			return -1;
@@ -1208,8 +1604,8 @@ index 0000000000..649e1267cf
 +		 * However, it can make NFC to calculate ECC, that will be used to compare with original ones.
 +		 * --YT
 +		 */
-+		unsigned int conf = 0x001223| (CFG_ADDR_CYCLE<<16) | (0x200 << 20) | (1<<3) | (1<<2);
-+		_nfc_write_raw_data(0xff, 0xff, ra->sandbox_page<<ra->page_shift, conf, buf, 0x200, FLAG_USE_GDMA);
++		unsigned int conf = 0x001223| (CFG_ADDR_CYCLE<<16) | (0x200 << 20) | (1<<3);
++		_nfc_write_raw_data(0xff, 0xff, ra->sandbox_page<<ra->page_shift, conf, buf, 0x200, FLAG_NONE);
 +#endif
 +
 +		ecc = ra_inl(NFC_ECC);
@@ -1249,7 +1645,8 @@ index 0000000000..649e1267cf
 +	int size, offs;
 +	int status = 0;
 +
-+	use_gdma = flags & FLAG_USE_GDMA;
++	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
++	use_gdma = 0;
 +	ecc_en = flags & FLAG_ECC_EN;
 +
 +	page = page & (CFG_CHIPSIZE - 1); // chip boundary
@@ -1300,6 +1697,8 @@ index 0000000000..649e1267cf
 +	// verify and correct ecc
 +	if ((flags & (FLAG_VERIFY | FLAG_ECC_EN)) == (FLAG_VERIFY | FLAG_ECC_EN)) {
 +		status = nfc_ecc_verify(ra, buf, page, FL_READING);
++		if (status == -EUCLEAN)
++			return status;
 +		if (status != 0) {
 +			printk("%s: fail, buf:%x, page:%x, flag:%x\n",
 +			       __func__, (unsigned int)buf, page, flags);
@@ -1329,10 +1728,12 @@ index 0000000000..649e1267cf
 +	char status;
 +	uint8_t *oob = buf + (1<<ra->page_shift);
 +
-+	use_gdma = flags & FLAG_USE_GDMA;
++	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
++	use_gdma = 0;
 +	ecc_en = flags & FLAG_ECC_EN;
 +
-+	oob[ra->badblockpos] = 0xff;	//tag as good block.
++	if (!(flags & FLAG_MARK_BAD))
++		oob[ra->badblockpos] = 0xff;	//tag as good block.
 +	ra->buffers_page = -1; //cached
 +
 +	page = page & (CFG_CHIPSIZE-1); //chip boundary
@@ -1431,13 +1832,10 @@ index 0000000000..649e1267cf
 +static int
 +nand_get_device(struct ra_nand_chip *ra, int new_state)
 +{
-+	int ret = 0;
++	mutex_lock(ra->controller);
++	ra->state = new_state;
 +
-+	ret = mutex_lock_interruptible(ra->controller);
-+	if (!ret)
-+		ra->state = new_state;
-+
-+	return ret;
++	return 0;
 +}
 +
 +/*************************************************************
@@ -1558,7 +1956,7 @@ index 0000000000..649e1267cf
 +	if (*ecc == (char)0x0ff) {
 +		//tag into flash
 +		*ecc = (char)tag;
-+		ret = nfc_write_page(ra, ra->buffers, page, FLAG_USE_GDMA);
++		ret = nfc_write_page(ra, ra->buffers, page, FLAG_MARK_BAD);
 +		if (ret)
 +			printk("%s: fail to write bad block tag \n", __func__);
 +	}
@@ -1567,7 +1965,7 @@ index 0000000000..649e1267cf
 +	//update bbt
 +	ra_nand_bbt_set(ra, block, tag);
 +
-+	return 0;
++	return ret;
 +}
 +
 +#if defined (WORKAROUND_RX_BUF_OV)
@@ -1684,7 +2082,7 @@ index 0000000000..649e1267cf
 +                   int mode, int ooboffs)
 +{
 +	size_t oobsize = 1<<ra->oob_shift;
-+	struct nand_oobfree *free;
++	struct ra_nand_oobfree *free;
 +	uint32_t woffs = ooboffs;
 +	int retsize = 0;
 +
@@ -1754,7 +2152,7 @@ index 0000000000..649e1267cf
 +		return size;
 +
 +	case MTD_OPS_AUTO_OOB: {
-+		struct nand_oobfree *free;
++		struct ra_nand_oobfree *free;
 +		uint32_t woffs = ooboffs;
 +
 +		if (ooboffs > ra->oob->oobavail)
@@ -1831,6 +2229,10 @@ index 0000000000..649e1267cf
 +		if (nfc_enable_chip(ra, addr, 0))
 +			return -EIO;
 +
++		/* Never let ordinary OOB writes erase a bad-block marker. */
++		if (nand_block_checkbad(ra, addr))
++			return -EIO;
++
 +		//FIXME, need sanity check of block boundary
 +		page = (int)((to & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary
 +		memset(ra->buffers, 0x0ff, pagesize);
@@ -1843,7 +2245,7 @@ index 0000000000..649e1267cf
 +		{
 +			nand_write_oob_buf(ra, ra->buffers, oob, ooblen, ops->mode, ops->ooboffs);
 +			// write out buffer to chip
-+			nfc_write_oob(ra, page, 0, ra->buffers, len, FLAG_USE_GDMA);
++			nfc_write_oob(ra, page, 0, ra->buffers, len, FLAG_NONE);
 +		}
 +
 +		ops->oobretlen = ooblen;
@@ -1871,10 +2273,18 @@ index 0000000000..649e1267cf
 +		if (nfc_enable_chip(ra, addr, 0))
 +			return -EIO;
 +
++		/* Refuse writes to blocks already marked bad. */
++		if (nand_block_checkbad(ra, addr)) {
++			printk(KERN_WARNING "nand_write: attempt to write a bad block at 0x%08x\\n", (unsigned int)addr);
++			return -EIO;
++		}
++
 +		// oob write
 +		if (ops->mode == MTD_OPS_AUTO_OOB) {
 +			//fixme, this path is not yet varified
-+			nfc_read_oob(ra, page, 0, ra->buffers + pagesize, oobsize, FLAG_NONE);
++			ret = nfc_read_oob(ra, page, 0, ra->buffers + pagesize, oobsize, FLAG_NONE);
++			if (ret)
++				return ret;
 +		}
 +		if (oob && ooblen > 0) {
 +			len = nand_write_oob_buf(ra, ra->buffers + pagesize, oob, ooblen, ops->mode, ops->ooboffs);
@@ -1894,18 +2304,20 @@ index 0000000000..649e1267cf
 +
 +			data += len;
 +			datalen -= len;
-+			ops->retlen += len;
 +
 +			ecc_en = FLAG_ECC_EN;
 +		}
-+		ret = nfc_write_page(ra, ra->buffers, page, FLAG_USE_GDMA | FLAG_VERIFY |
++		ret = nfc_write_page(ra, ra->buffers, page, FLAG_VERIFY |
 +		                     ((ops->mode == MTD_OPS_RAW || ops->mode == MTD_OPS_PLACE_OOB) ? 0 : ecc_en ));
 +		if (ret) {
 +			ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);
 +			return ret;
 +		}
 +
-+		ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_GOOD);
++		if (data && len > 0)
++			ops->retlen += len;
++
++		/* Successful I/O does not establish that the block marker is good. */
 +
 +		addr = (page+1) << ra->page_shift;
 +
@@ -1926,6 +2338,7 @@ index 0000000000..649e1267cf
 +                            struct mtd_oob_ops *ops)
 +{
 +	int page;
++	int ecc_status = 0;
 +	uint32_t datalen = ops->len;
 +	uint32_t ooblen = ops->ooblen;
 +	uint8_t *oob = ops->oobbuf;
@@ -1940,6 +2353,7 @@ index 0000000000..649e1267cf
 +
 +	ops->retlen = 0;
 +	ops->oobretlen = 0;
++	ranfc_ecc_corrected = 0;
 +	if (data == 0)
 +		datalen = 0;
 +
@@ -1960,12 +2374,12 @@ index 0000000000..649e1267cf
 +		ret = nfc_read_page(ra, ra->buffers, page, FLAG_VERIFY |
 +		                    ((ops->mode == MTD_OPS_RAW || ops->mode == MTD_OPS_PLACE_OOB) ? 0: FLAG_ECC_EN ));
 +		//FIXME, something strange here, some page needs 2 more tries to guarantee read success.
-+		if (ret) {
++		if (ret && ret != -EUCLEAN) {
 +			printk("read again:\n");
 +			ret = nfc_read_page(ra, ra->buffers, page, FLAG_VERIFY |
 +			                    ((ops->mode == MTD_OPS_RAW || ops->mode == MTD_OPS_PLACE_OOB) ? 0: FLAG_ECC_EN ));
 +
-+			if (ret) {
++			if (ret && ret != -EUCLEAN) {
 +				printk("read again fail \n");
 +				ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);
 +				if ((ret != -EUCLEAN) && (ret != -EBADMSG)) {
@@ -1979,6 +2393,9 @@ index 0000000000..649e1267cf
 +				printk(" read agian susccess \n");
 +			}
 +		}
++
++		if (ret == -EBADMSG || (ret == -EUCLEAN && !ecc_status))
++			ecc_status = ret;
 +
 +		// oob read
 +		if (oob && ooblen > 0) {
@@ -2002,15 +2419,23 @@ index 0000000000..649e1267cf
 +			data += len;
 +			datalen -= len;
 +			ops->retlen += len;
-+			if (ret)
-+				return ret;
 +		}
 +
 +
-+		ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_GOOD);
++		/* Successful I/O does not establish that the block marker is good. */
 +		// address go further to next page, instead of increasing of length of write. This avoids some special cases wrong.
 +		addr = (page+1) << ra->page_shift;
 +	}
++
++	if (ranfc_ecc_corrected && ranfc_mtd)
++		ranfc_mtd->ecc_stats.corrected += ranfc_ecc_corrected;
++	if (ecc_status == -EBADMSG)
++		return -EBADMSG;
++	if (ecc_status == -EUCLEAN || ranfc_ecc_corrected)
++		/* max bitflips per ECC step: SW Hamming corrects at most 1, and a
++		 * corrected step is at its limit -> mtd core returns -EUCLEAN and
++		 * UBI scrubs the PEB */
++		return 1;
 +	return 0;
 +}
 +
@@ -2045,6 +2470,10 @@ index 0000000000..649e1267cf
 +
 +	if (!len)
 +		return 0;
++
++	if (!IS_ALIGNED(to, mtd->writesize) ||
++	    !IS_ALIGNED(len, mtd->writesize))
++		return -EINVAL;
 +
 +	nand_get_device(ra, FL_WRITING);
 +
@@ -2131,10 +2560,17 @@ index 0000000000..649e1267cf
 +static int
 +ramtd_nand_block_isbad(struct mtd_info *mtd, loff_t offs)
 +{
++	struct ra_nand_chip *ra = mtd->priv;
++	int ret;
++
 +	if (offs > mtd->size)
 +		return -EINVAL;
 +
-+	return nand_block_checkbad((struct ra_nand_chip *)mtd->priv, offs);
++	nand_get_device(ra, FL_READING);
++	ret = nand_block_checkbad(ra, offs);
++	nand_release_device(ra);
++
++	return ret;
 +}
 +
 +static int
@@ -2220,23 +2656,46 @@ index 0000000000..649e1267cf
 + * the init/exit section.
 + */
 +
-+static struct nand_ecclayout ra_oob_layout = {
++static struct ra_nand_ecclayout ra_oob_layout = {
 +	.eccbytes = CONFIG_ECC_BYTES,
 +	.eccpos = {5, 6, 7},
 +	.oobfree = {
 +		{.offset = 0, .length = 4},
 +		{.offset = 8, .length = 8},
-+		{.offset = 0, .length = 0}
 +	},
-+#define RA_CHIP_OOB_AVAIL (4+8)
-+	.oobavail = RA_CHIP_OOB_AVAIL,
-+	// 5th byte is bad-block flag.
++	.oobavail = 12,
++};
++
++static int ra_nand_ooblayout_ecc(struct mtd_info *mtd, int section,
++                                 struct mtd_oob_region *region)
++{
++	if (section < 0 || section >= ra_oob_layout.eccbytes)
++		return -ERANGE;
++	region->offset = ra_oob_layout.eccpos[section];
++	region->length = 1;
++	return 0;
++}
++
++static int ra_nand_ooblayout_free(struct mtd_info *mtd, int section,
++                                  struct mtd_oob_region *region)
++{
++	if (section < 0 || section >= ARRAY_SIZE(ra_oob_layout.oobfree) ||
++	    !ra_oob_layout.oobfree[section].length)
++		return -ERANGE;
++	region->offset = ra_oob_layout.oobfree[section].offset;
++	region->length = ra_oob_layout.oobfree[section].length;
++	return 0;
++}
++
++static const struct mtd_ooblayout_ops ra_nand_ooblayout_ops = {
++	.ecc = ra_nand_ooblayout_ecc,
++	.free = ra_nand_ooblayout_free,
 +};
 +
 +static int
 +mtk_nand_probe(struct platform_device *pdev)
 +{
-+	struct mtd_part_parser_data ppdata;
++	struct mtd_part_parser_data ppdata = {};
 +	struct ra_nand_chip *ra;
 +	int alloc_size, bbt_size, buffers_size, reg, err;
 +	unsigned char chip_mode = 12;
@@ -2309,10 +2768,46 @@ index 0000000000..649e1267cf
 +	ra->oob_shift		= CONFIG_OOBSIZE_PER_PAGE_BIT;
 +	ra->erase_shift		= (CONFIG_PAGE_SIZE_BIT + CONFIG_NUMPAGE_PER_BLOCK_BIT);
 +	ra->badblockpos		= CONFIG_BAD_BLOCK_POS;
-+	ra_oob_layout.eccpos[0] = CONFIG_ECC_OFFSET;
-+	ra_oob_layout.eccpos[1] = CONFIG_ECC_OFFSET + 1;
-+	ra_oob_layout.eccpos[2] = CONFIG_ECC_OFFSET + 2;
-+	ra->oob			= &ra_oob_layout;
++	if (is_nand_page_2048) {
++		/*
++		 * Four 512-byte ECC steps share the 64-byte OOB area. Each
++		 * 16-byte quarter stores its 3-byte Hamming code at +6..+8;
++		 * OOB byte 0 is reserved for the bad-block marker.
++		 */
++		int i, j;
++		int oob_quarter = CFG_PAGE_OOBSIZE / 4;
++
++		ra_oob_layout.eccbytes = CONFIG_ECC_BYTES * 4;
++		for (i = 0; i < 4; i++)
++			for (j = 0; j < CONFIG_ECC_BYTES; j++)
++				ra_oob_layout.eccpos[i * CONFIG_ECC_BYTES + j] =
++					CONFIG_ECC_OFFSET + i * oob_quarter + j;
++
++		memset(ra_oob_layout.oobfree, 0, sizeof(ra_oob_layout.oobfree));
++		ra_oob_layout.oobfree[0].offset = 1;
++		ra_oob_layout.oobfree[0].length = 5;
++		ra_oob_layout.oobfree[1].offset = 9;
++		ra_oob_layout.oobfree[1].length = 13;
++		ra_oob_layout.oobfree[2].offset = 25;
++		ra_oob_layout.oobfree[2].length = 13;
++		ra_oob_layout.oobfree[3].offset = 41;
++		ra_oob_layout.oobfree[3].length = 13;
++		ra_oob_layout.oobfree[4].offset = 57;
++		ra_oob_layout.oobfree[4].length = 7;
++		ra_oob_layout.oobavail = 51;
++	} else {
++		ra_oob_layout.eccbytes = CONFIG_ECC_BYTES;
++		ra_oob_layout.eccpos[0] = CONFIG_ECC_OFFSET;
++		ra_oob_layout.eccpos[1] = CONFIG_ECC_OFFSET + 1;
++		ra_oob_layout.eccpos[2] = CONFIG_ECC_OFFSET + 2;
++		memset(ra_oob_layout.oobfree, 0, sizeof(ra_oob_layout.oobfree));
++		ra_oob_layout.oobfree[0].offset = 0;
++		ra_oob_layout.oobfree[0].length = 4;
++		ra_oob_layout.oobfree[1].offset = 8;
++		ra_oob_layout.oobfree[1].length = 8;
++		ra_oob_layout.oobavail = 12;
++	}
++	ra->oob = &ra_oob_layout;
 +	ra->buffers_page	= -1;
 +
 +#if defined (WORKAROUND_RX_BUF_OV)
@@ -2321,7 +2816,12 @@ index 0000000000..649e1267cf
 +	}
 +#endif
 +	ra_outl(NFC_CTRL, ra_inl(NFC_CTRL) | 0x01); //set wp to high
-+	nfc_all_reset();
++	err = nfc_all_reset();
++	if (err) {
++		ranfc_mtd = NULL;
++		kfree(ra);
++		return err;
++	}
 +
 +	ranfc_mtd->type		= MTD_NANDFLASH;
 +	ranfc_mtd->flags	= MTD_CAP_NANDFLASH;
@@ -2330,7 +2830,8 @@ index 0000000000..649e1267cf
 +	ranfc_mtd->writesize	= CFG_PAGESIZE;
 +	ranfc_mtd->writebufsize = ranfc_mtd->writesize;
 +	ranfc_mtd->oobsize 	= CFG_PAGE_OOBSIZE;
-+	ranfc_mtd->oobavail	= RA_CHIP_OOB_AVAIL;
++	ranfc_mtd->oobavail	= ra_oob_layout.oobavail;
++	mtd_set_ooblayout(ranfc_mtd, &ra_nand_ooblayout_ops);
 +	ranfc_mtd->name		= "ra_nfc";
 +	//ranfc_mtd->index
 +	//ranfc_mtd->ecclayout	= &ra_oob_layout;
@@ -2351,30 +2852,31 @@ index 0000000000..649e1267cf
 +	ranfc_mtd->_block_isbad		= ramtd_nand_block_isbad;
 +	ranfc_mtd->_block_markbad	= ramtd_nand_block_markbad;
 +	//ranfc_mtd->reboot_notifier
-+	//ranfc_mtd->ecc_stats;
++	ranfc_mtd->ecc_step_size = 512;
++	ranfc_mtd->ecc_strength = 1;      /* SW Hamming: 1 bit per 512B step */
++	ranfc_mtd->bitflip_threshold = 1; /* any corrected flip -> -EUCLEAN */
 +	// subpage_sht;
 +
 +	//ranfc_mtd->get_device; ranfc_mtd->put_device
 +	ranfc_mtd->priv = ra;
 +
 +	ranfc_mtd->owner = THIS_MODULE;
++	ranfc_mtd->dev.parent = &pdev->dev;
 +	ra->controller = &ra->hwcontrol;
 +	mutex_init(ra->controller);
 +
 +	printk("%s: alloc %x, at %p , btt(%p, %x), ranfc_mtd:%p\n",
 +	       __func__, alloc_size, ra, ra->bbt, bbt_size, ranfc_mtd);
 +
-+	ranfc_mtd->dev.parent = &pdev->dev;
 +	mtd_set_of_node(ranfc_mtd, pdev->dev.of_node);
 +	err = mtd_device_parse_register(ranfc_mtd, mtk_probe_types,
 +	                                &ppdata, NULL, 0);
 +	if (err) {
-+		kfree(ra);
 +		ranfc_mtd = NULL;
-+		return err;
++		kfree(ra);
 +	}
-+	platform_set_drvdata(pdev, ranfc_mtd);
-+	return 0;
++
++	return err;
 +}
 +
 +#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,12,0)
@@ -2384,24 +2886,15 @@ index 0000000000..649e1267cf
 +#endif
 +mtk_nand_remove(struct platform_device *pdev)
 +{
-+	struct mtd_info *mtd = platform_get_drvdata(pdev);
 +	struct ra_nand_chip *ra;
-+	int ret;
 +
-+	if (mtd) {
-+		ra = (struct ra_nand_chip *)mtd->priv;
-+		ret = mtd_device_unregister(mtd);
-+		if (ret) {
-+			dev_err(&pdev->dev, "failed to unregister MTD device: %d\n", ret);
-+#if LINUX_VERSION_CODE < KERNEL_VERSION(6,12,0)
-+			return ret;
-+#else
++	if (ranfc_mtd) {
++		ra = (struct ra_nand_chip  *)ranfc_mtd->priv;
++
++		if (WARN_ON(mtd_device_unregister(ranfc_mtd)))
 +			return;
-+#endif
-+		}
-+		kfree(ra);
-+		platform_set_drvdata(pdev, NULL);
 +		ranfc_mtd = NULL;
++		kfree(ra);
 +	}
 +#if LINUX_VERSION_CODE >= KERNEL_VERSION(6,12,0)
 +#else
@@ -2426,6 +2919,8 @@ index 0000000000..649e1267cf
 +		.name = "mt7620_nand",
 +		.owner = THIS_MODULE,
 +		.of_match_table = mtk_nand_match,
++		/* Open MTD devices must keep the controller bound. */
++		.suppress_bind_attrs = true,
 +	},
 +};
 +
@@ -2434,10 +2929,9 @@ index 0000000000..649e1267cf
 +MODULE_LICENSE("GPL");
 diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
 new file mode 100644
-index 0000000000..b94dc09479
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,241 @@
 +#ifndef RT2880_NAND_H
 +#define RT2880_NAND_H
 +
@@ -2629,6 +3123,7 @@ index 0000000000..b94dc09479
 +	FLAG_ECC_EN 	= (1<<0),
 +	FLAG_USE_GDMA 	= (1<<1),
 +	FLAG_VERIFY 	= (1<<2),
++	FLAG_MARK_BAD	= (1<<3),
 +} RA_FLAGS;
 +
 +
@@ -2652,7 +3147,7 @@ index 0000000000..b94dc09479
 +	struct mutex hwcontrol;
 +	struct mutex *controller;
 +#endif
-+	struct nand_ecclayout	*oob;
++	struct ra_nand_ecclayout	*oob;
 +	int 	state;
 +	unsigned int 	buffers_page;
 +	char	*buffers; //[CFG_PAGESIZE + CFG_PAGE_OOBSIZE];
@@ -2678,191 +3173,3 @@ index 0000000000..b94dc09479
 +
 +
 +#endif
-diff --git a/target/linux/ramips/image/mt7620.mk b/target/linux/ramips/image/mt7620.mk
-index d5c5ef4140..26b1d079a4 100644
---- a/target/linux/ramips/image/mt7620.mk
-+++ b/target/linux/ramips/image/mt7620.mk
-@@ -1446,6 +1446,28 @@ define Device/xiaomi_miwifi-mini
- endef
- TARGET_DEVICES += xiaomi_miwifi-mini
- 
-+define Device/xiaomi_miwifi-r3
-+  SOC := mt7620a
-+  BLOCKSIZE := 128k
-+  PAGESIZE := 2048
-+  KERNEL_SIZE := 4096k
-+  IMAGE_SIZE := 32768k
-+  UBINIZE_OPTS := -E 5
-+  IMAGES += kernel1.bin rootfs0.bin factory.bin breed-factory.bin
-+  IMAGE/kernel1.bin := append-kernel | check-size $$(KERNEL_SIZE)
-+  IMAGE/rootfs0.bin := append-ubi | check-size
-+  IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size
-+  IMAGE/breed-factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | \
-+                             append-kernel | pad-to $$(KERNEL_SIZE) | \
-+                             append-ubi | check-size
-+  IMAGE/sysupgrade.bin := sysupgrade-tar | append-metadata
-+  DEVICE_VENDOR := Xiaomi
-+  DEVICE_MODEL := Mi Router R3
-+  DEVICE_PACKAGES := kmod-mt76x2 kmod-usb2 kmod-usb-ohci uboot-envtools
-+  SUPPORTED_DEVICES += miwifi-r3
-+endef
-+TARGET_DEVICES += xiaomi_miwifi-r3
-+
- define Device/youku_x2
-   SOC := mt7620a
-   IMAGE_SIZE := 16064k
-diff --git a/target/linux/ramips/mt7620/base-files/etc/board.d/02_network b/target/linux/ramips/mt7620/base-files/etc/board.d/02_network
-index 208cb647d3..78c3b39422 100644
---- a/target/linux/ramips/mt7620/base-files/etc/board.d/02_network
-+++ b/target/linux/ramips/mt7620/base-files/etc/board.d/02_network
-@@ -281,6 +281,10 @@ ramips_setup_interfaces()
- 		ucidef_add_switch "switch0" \
- 			"0:lan" "1:lan" "4:wan" "6@eth0"
- 		;;
-+	xiaomi,miwifi-r3)
-+		ucidef_add_switch "switch0" \
-+			"1:lan" "4:lan" "0:wan" "6@eth0"
-+		;;
- 	zbtlink,zbt-we1026-5g-16m)
- 		ucidef_add_switch "switch0" \
- 			"0:lan" "6t@eth0"
-@@ -444,6 +448,10 @@ ramips_setup_macs()
- 		wan_mac=$(mtd_get_mac_binary factory 0x2e)
- 		label_mac=$(mtd_get_mac_binary factory 0x8004)
- 		;;
-+	xiaomi,miwifi-r3)
-+		wan_mac=$(mtd_get_mac_binary factory 0x28)
-+		lan_mac=$(macaddr_setbit_la "$wan_mac")
-+		;;
- 	zyxel,keenetic-lite-iii-a)
- 		lan_mac=$(mtd_get_mac_binary RF-EEPROM 0x4)
- 		wan_mac=$(mtd_get_mac_binary RF-EEPROM 0x28)
-diff --git a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-index 6dd7fc7cef..7f66294ac5 100755
---- a/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-+++ b/target/linux/ramips/mt7620/base-files/lib/upgrade/platform.sh
-@@ -38,6 +38,14 @@ platform_do_upgrade() {
- 				of=/dev/mtdblock$idx
- 		default_do_upgrade "$1"
- 		;;
-+	xiaomi,miwifi-r3)
-+		# this make it compatible with breed
-+		dd if=/dev/mtd0 bs=64 count=1 2>/dev/null | grep -qi breed && CI_KERNPART_EXT="kernel_stock"
-+		dd if=/dev/mtd7 bs=64 count=1 2>/dev/null | grep -o MIPS.*Linux | grep -qEi "OPENWRT|X-WRT" && CI_KERNPART_EXT="kernel_stock"
-+		dd if=/dev/mtd7 bs=64 count=1 2>/dev/null | grep -o MIPS.*Linux | grep -qi NATCAP && CI_KERNPART_EXT="kernel_stock"
-+		dd if=/dev/mtd0 2>/dev/null | grep -qi pb-boot && CI_KERNPART_EXT="kernel_stock"
-+		nand_do_upgrade "$1"
-+		;;
- 	*)
- 		default_do_upgrade "$1"
- 		;;
-diff --git a/target/linux/ramips/mt7620/config-6.12 b/target/linux/ramips/mt7620/config-6.12
-index 62e49bc870..bf86abb68e 100644
---- a/target/linux/ramips/mt7620/config-6.12
-+++ b/target/linux/ramips/mt7620/config-6.12
-@@ -33,12 +33,17 @@ CONFIG_CPU_R4K_CACHE_TLB=y
- CONFIG_CPU_SUPPORTS_32BIT_KERNEL=y
- CONFIG_CPU_SUPPORTS_HIGHMEM=y
- CONFIG_CPU_SUPPORTS_MSA=y
-+CONFIG_CRC16=y
-+CONFIG_CRYPTO_ACOMP2=y
-+CONFIG_CRYPTO_DEFLATE=y
-+CONFIG_CRYPTO_HASH_INFO=y
- CONFIG_CRYPTO_ECB=y
- CONFIG_CRYPTO_LIB_BLAKE2S_GENERIC=y
- CONFIG_CRYPTO_LIB_GF128MUL=y
- CONFIG_CRYPTO_LIB_POLY1305_RSIZE=2
- CONFIG_CRYPTO_LIB_SHA1=y
- CONFIG_CRYPTO_LIB_UTILS=y
-+CONFIG_CRYPTO_LZO=y
- CONFIG_CSRC_R4K=y
- CONFIG_DEBUG_INFO=y
- CONFIG_DEBUG_PINCTRL=y
-@@ -104,6 +109,8 @@ CONFIG_IRQ_WORK=y
- CONFIG_LIBFDT=y
- # CONFIG_LIST_HARDENED is not set
- CONFIG_LOCK_DEBUGGING_SUPPORT=y
-+CONFIG_LZO_COMPRESS=y
-+CONFIG_LZO_DECOMPRESS=y
- CONFIG_MARVELL_PHY=y
- CONFIG_MDIO_BUS=y
- CONFIG_MDIO_DEVICE=y
-@@ -126,6 +133,7 @@ CONFIG_MODULES_USE_ELF_REL=y
- # CONFIG_MT7621_WDT is not set
- # CONFIG_MTD_CFI_INTELEXT is not set
- CONFIG_MTD_CMDLINE_PARTS=y
-+CONFIG_MTD_NAND_MT7620=y
- # CONFIG_MTD_PARSER_TPLINK_SAFELOADER is not set
- CONFIG_MTD_PHYSMAP=y
- CONFIG_MTD_SPI_NOR=y
-@@ -134,6 +142,10 @@ CONFIG_MTD_SPLIT_JIMAGE_FW=y
- CONFIG_MTD_SPLIT_SEAMA_FW=y
- CONFIG_MTD_SPLIT_TPLINK_FW=y
- CONFIG_MTD_SPLIT_UIMAGE_FW=y
-+CONFIG_MTD_UBI=y
-+CONFIG_MTD_UBI_BEB_LIMIT=20
-+CONFIG_MTD_UBI_BLOCK=y
-+CONFIG_MTD_UBI_WL_THRESHOLD=4096
- CONFIG_MTD_VIRT_CONCAT=y
- CONFIG_NEED_DMA_MAP_STATE=y
- CONFIG_NEED_PER_CPU_KM=y
-@@ -194,6 +206,7 @@ CONFIG_SERIAL_8250_RT288X=y
- CONFIG_SERIAL_MCTRL_GPIO=y
- CONFIG_SERIAL_OF_PLATFORM=y
- CONFIG_SOC_BUS=y
-+CONFIG_SGL_ALLOC=y
- CONFIG_SOC_MT7620=y
- # CONFIG_SOC_MT7621 is not set
- # CONFIG_SOC_RT288X is not set
-@@ -223,7 +236,14 @@ CONFIG_TICK_CPU_ACCOUNTING=y
- CONFIG_TIMER_OF=y
- CONFIG_TIMER_PROBE=y
- CONFIG_TINY_SRCU=y
-+CONFIG_UBIFS_ATIME_SUPPORT=y
-+CONFIG_UBIFS_FS=y
-+CONFIG_UBIFS_FS_ADVANCED_COMPR=y
-+CONFIG_UBIFS_FS_LZO=y
-+CONFIG_UBIFS_FS_ZLIB=y
- CONFIG_USB_SUPPORT=y
- CONFIG_USE_OF=y
- CONFIG_WATCHDOG_CORE=y
-+CONFIG_ZLIB_DEFLATE=y
-+CONFIG_ZLIB_INFLATE=y
- CONFIG_ZBOOT_LOAD_ADDRESS=0x0
-diff --git a/target/linux/ramips/mt7620/target.mk b/target/linux/ramips/mt7620/target.mk
-index 34488f95af..1d1d281a0f 100644
---- a/target/linux/ramips/mt7620/target.mk
-+++ b/target/linux/ramips/mt7620/target.mk
-@@ -4,7 +4,7 @@
- 
- SUBTARGET:=mt7620
- BOARDNAME:=MT7620 based boards
--FEATURES+=usb ramdisk
-+FEATURES+=usb nand ramdisk
- CPU_TYPE:=24kc
- 
- DEFAULT_PACKAGES += kmod-rt2800-soc wpad-basic-mbedtls swconfig
-diff --git a/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
-new file mode 100644
-index 0000000000..433860dd3b
---- /dev/null
-+++ b/target/linux/ramips/patches-6.12/038-mtd-ralink-add-mt7620-nand-driver.patch
-@@ -0,0 +1,18 @@
-+--- a/drivers/mtd/maps/Kconfig
-++++ b/drivers/mtd/maps/Kconfig
-+@@ -378,4 +378,8 @@ config MTD_PISMO
-+ 
-+ 	  When built as a module, it will be called pismo.ko
-+ 
-++config MTD_NAND_MT7620
-++	tristate "Support for NAND on Mediatek MT7620"
-++	depends on RALINK && SOC_MT7620
-++
-+ endmenu
-+--- a/drivers/mtd/maps/Makefile
-++++ b/drivers/mtd/maps/Makefile
-+@@ -41,3 +41,4 @@ obj-$(CONFIG_MTD_PLATRAM)	+= plat-ram.o
-+ obj-$(CONFIG_MTD_PLATRAM)	+= plat-ram.o
-+ obj-$(CONFIG_MTD_VMU)		+= vmu-flash.o
-+ obj-$(CONFIG_MTD_LANTIQ)	+= lantiq-flash.o
-++obj-$(CONFIG_MTD_NAND_MT7620)	+= ralink_nand.o

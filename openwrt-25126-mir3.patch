@@ -2694,7 +2694,7 @@ index d5c5ef4140..26b1d079a4 100644
 +  BLOCKSIZE := 128k
 +  PAGESIZE := 2048
 +  KERNEL_SIZE := 4096k
-+  IMAGE_SIZE := 32768k
++  IMAGE_SIZE := 120832k
 +  UBINIZE_OPTS := -E 5
 +  IMAGES += kernel1.bin rootfs0.bin factory.bin breed-factory.bin pb-boot.bin
 +  IMAGE/kernel1.bin := append-kernel | check-size $(KERNEL_SIZE)

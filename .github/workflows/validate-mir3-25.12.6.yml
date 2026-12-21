@@ -80,7 +80,212 @@ jobs:
           grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
           KERNEL_CONFIG="target/linux/ramips/mt7620/config-6.12"
           test -f "$KERNEL_CONFIG"
-          grep -q '^CONFIG_MTD_NAND_MT7620=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: |
+            resolved.config
+            resolved-kernel.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ "$KERNEL_CONFIG"
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+
+      - name: Upload resolved config
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.6-resolved-config
+          path: resolved.config
+          if-no-files-found: error
+          retention-days: 14
+ .config
           ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
           cp .config "$GITHUB_WORKSPACE/resolved.config"
           cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"

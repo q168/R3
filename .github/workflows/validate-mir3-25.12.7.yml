@@ -75,25 +75,23 @@ jobs:
       - name: Resolve and verify configuration
         working-directory: openwrt
         run: |
-          # The package scanner tracks package/Makefile but not included ralink.mk.
-          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          # package/kernel/mac80211/Makefile includes ralink.mk, but the package scanner
+          # does not track that include. Clear its cached scan output after patching ralink.mk.
           rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
           rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
           make defconfig
           echo "=== Resolved MIR3 config ==="
           grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
           echo "=== Patched rt2800-soc Makefile definition ==="
-          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
-          echo "=== rt2800-soc package definition ==="
-          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          sed -n '100,115p' package/kernel/mac80211/ralink.mk
+          echo "=== rt2800-soc Kconfig definition ==="
+          grep -n -A12 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
           echo "=== rt2800-soc package metadata ==="
-          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
-          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo
-          grep -A8 -B2 '^Package: kmod-rt2800-soc
-          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
-          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
-          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
-          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          grep -n -A15 -B3 '^Package: kmod-rt2800-soc$' tmp/.packageinfo || true
+          grep -A10 '^Package: kmod-rt2800-soc$' tmp/.packageinfo | grep -Eq 'Depends: @TARGET_ramips .*\+kmod-rt2800-mmio .*\+kmod-rt2800-lib'
+          ! grep -A10 '^Package: kmod-rt2800-soc$' tmp/.packageinfo | grep -q 'TARGET_ramips_mt7620)'
+          echo "=== Remaining legacy target references ==="
+          grep -R -n 'TARGET_ramips_mt7620' package feeds target/linux/ramips | head -80 || true
           echo "=== NAND kernel config ==="
           grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
@@ -115,80 +113,6 @@ jobs:
           ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
           cp .config "$GITHUB_WORKSPACE/resolved.config"
           cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
-
-      - name: Upload resolved config
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-25.12.7-resolved-config
-          path: |
-            resolved.config
-            resolved-kernel.config
-          if-no-files-found: error
-          retention-days: 14
- tmp/.packageinfo | grep -Eq 'Depends: @TARGET_ramips .*\+kmod-rt2800-mmio .*\+kmod-rt2800-lib'
-          ! grep -A8 -B2 '^Package: kmod-rt2800-soc
-          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
-          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
-          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
-          grep -n 'rt2800-soc' tmp/.config-package.in || true
-          echo "=== NAND kernel config ==="
-          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
-          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
-          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
-          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
-          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
-          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
-          test -f "$KERNEL_CONFIG"
-          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
-          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
-          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
-          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
-          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
-          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
-          cp .config "$GITHUB_WORKSPACE/resolved.config"
-          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
-
-      - name: Upload resolved config
-        uses: actions/upload-artifact@v4
-        with:
-          name: MIR3-25.12.7-resolved-config
-          path: |
-            resolved.config
-            resolved-kernel.config
-          if-no-files-found: error
-          retention-days: 14
- tmp/.packageinfo | grep -q 'TARGET_ramips_mt7620)'
-          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
-          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
-          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
-          grep -n 'rt2800-soc' tmp/.config-package.in || true
-          echo "=== NAND kernel config ==="
-          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
-          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
-          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
-          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
-          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
-          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
-          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
-          test -f "$KERNEL_CONFIG"
-          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
-          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
-          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
-          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
-          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
-          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
-          cp .config "$GITHUB_WORKSPACE/resolved.config"
-          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/resolved-kernel.config"
-
       - name: Upload resolved config
         uses: actions/upload-artifact@v4
         with:

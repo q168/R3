@@ -1593,7 +1593,7 @@ new file mode 100644
 +		if (ra->sandbox_page == 0)
 +			return 0;
 +
-+		ret = nfc_write_page(ra, buf, ra->sandbox_page, FLAG_USE_GDMA | FLAG_ECC_EN);
++		ret = nfc_write_page(ra, buf, ra->sandbox_page, FLAG_ECC_EN);
 +		if (ret != 0) {
 +			printk("%s, fail write sandbox_page \n", __func__);
 +			return -1;
@@ -1956,7 +1956,7 @@ new file mode 100644
 +	if (*ecc == (char)0x0ff) {
 +		//tag into flash
 +		*ecc = (char)tag;
-+		ret = nfc_write_page(ra, ra->buffers, page, FLAG_USE_GDMA | FLAG_MARK_BAD);
++		ret = nfc_write_page(ra, ra->buffers, page, FLAG_MARK_BAD);
 +		if (ret)
 +			printk("%s: fail to write bad block tag \n", __func__);
 +	}
@@ -2241,7 +2241,7 @@ new file mode 100644
 +		{
 +			nand_write_oob_buf(ra, ra->buffers, oob, ooblen, ops->mode, ops->ooboffs);
 +			// write out buffer to chip
-+			nfc_write_oob(ra, page, 0, ra->buffers, len, FLAG_USE_GDMA);
++			nfc_write_oob(ra, page, 0, ra->buffers, len, FLAG_NONE);
 +		}
 +
 +		ops->oobretlen = ooblen;
@@ -2297,7 +2297,7 @@ new file mode 100644
 +
 +			ecc_en = FLAG_ECC_EN;
 +		}
-+		ret = nfc_write_page(ra, ra->buffers, page, FLAG_USE_GDMA | FLAG_VERIFY |
++		ret = nfc_write_page(ra, ra->buffers, page, FLAG_VERIFY |
 +		                     ((ops->mode == MTD_OPS_RAW || ops->mode == MTD_OPS_PLACE_OOB) ? 0 : ecc_en ));
 +		if (ret) {
 +			ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);

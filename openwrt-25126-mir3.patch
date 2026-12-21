@@ -635,21 +635,31 @@ diff --git a/target/linux/ramips/Makefile b/target/linux/ramips/Makefile
 diff --git a/package/kernel/mac80211/ralink.mk b/package/kernel/mac80211/ralink.mk
 --- a/package/kernel/mac80211/ralink.mk
 +++ b/package/kernel/mac80211/ralink.mk
-@@ -108,3 +108,3 @@
+@@ -104,9 +104,9 @@
+ endef
+ 
  define KernelPackage/rt2800-soc
  $(call KernelPackage/rt2x00/Default)
 -  DEPENDS += @(TARGET_ramips_rt288x||TARGET_ramips_rt305x||TARGET_ramips_rt3883||TARGET_ramips_mt7620) +kmod-rt2800-mmio +kmod-rt2800-lib
 +  DEPENDS += @(TARGET_ramips_rt288x||TARGET_ramips_rt305x||TARGET_ramips_rt3883||TARGET_ramips_mt7620||TARGET_ramips_mt7620_nand) +kmod-rt2800-mmio +kmod-rt2800-lib
+   TITLE += (RT28xx/RT3xxx SoC)
+   FILES := $(PKG_BUILD_DIR)/drivers/net/wireless/ralink/rt2x00/rt2800soc.ko
+   AUTOLOAD:=$(call AutoProbe,rt2800soc)
+ endef
 diff --git a/target/linux/ramips/modules.mk b/target/linux/ramips/modules.mk
 --- a/target/linux/ramips/modules.mk
 +++ b/target/linux/ramips/modules.mk
-@@ -7,4 +7,4 @@
+@@ -5,6 +5,6 @@
+ OTHER_MENU:=Other modules
+ 
  define KernelPackage/mmc-mtk
    SUBMENU:=Other modules
    TITLE:=MediaTek SD/MMC Card Interface support
 -  DEPENDS:=@(TARGET_ramips_mt7620||TARGET_ramips_mt76x8||TARGET_ramips_mt7621) +kmod-mmc
 +  DEPENDS:=@(TARGET_ramips_mt7620||TARGET_ramips_mt7620_nand||TARGET_ramips_mt76x8||TARGET_ramips_mt7621) +kmod-mmc
-@@ -50,5 +50,5 @@
+@@ -47,7 +47,7 @@
+ $(eval $(call KernelPackage,pwm-mediatek-ramips))
+ 
  define KernelPackage/sdhci-mt7620
    SUBMENU:=Other modules
    TITLE:=MT7620 SDCI
@@ -659,7 +669,9 @@ diff --git a/target/linux/ramips/modules.mk b/target/linux/ramips/modules.mk
 diff --git a/target/linux/ramips/image/lzma-loader/src/Makefile b/target/linux/ramips/image/lzma-loader/src/Makefile
 --- a/target/linux/ramips/image/lzma-loader/src/Makefile
 +++ b/target/linux/ramips/image/lzma-loader/src/Makefile
-@@ -59,5 +59,5 @@
+@@ -58,7 +58,7 @@
+ ifeq ($(strip $(SUBTARGET)),)
+ $(error "Please specify a SUBTARGET!")
  endif
  
 -ifeq ($(strip $(SUBTARGET)),mt7620)

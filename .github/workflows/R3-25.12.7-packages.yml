@@ -59,7 +59,7 @@ jobs:
           awk '$1 == "src-git" && ($2 == "packages" || $2 == "luci" || $2 == "routing")' feeds.conf.default > feeds.conf
           test "$(wc -l < feeds.conf)" -eq 3
           ./scripts/feeds update packages luci routing
-          test -f feeds/routing/net/mesh11sd/Makefile
+          test -f feeds/routing/mesh11sd/Makefile
           # feeds install resolves dependencies recursively for each requested package.
           ./scripts/feeds install \
             luci luci-ssl \

@@ -104,7 +104,8 @@ jobs:
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci=y          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
           grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
           KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"

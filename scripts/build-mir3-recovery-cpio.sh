@@ -8,8 +8,9 @@ fi
 
 TOPDIR="$(cd "$1" && pwd)"
 PACKAGE_LIST="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
-RECOVERY_ROOT="$3"
-if [[ -z "$RECOVERY_ROOT" ]]; then
+if [[ $# -eq 3 ]]; then
+  RECOVERY_ROOT="$3"
+else
   RECOVERY_ROOT="$TOPDIR/tmp/mir3-recovery-root"
 fi
 RECOVERY_CPIO="$TOPDIR/tmp/mir3-recovery.cpio"

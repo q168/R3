@@ -100,6 +100,7 @@ jobs:
           CONFIG_PACKAGE_f2fsck=y
           CONFIG_PACKAGE_mkf2fs=y
           CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-ssl=y
           CONFIG_PACKAGE_luci-app-attendedsysupgrade=y
           CONFIG_PACKAGE_hostapd-common=y
           CONFIG_PACKAGE_ip-full=y
@@ -147,7 +148,7 @@ jobs:
           rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
           rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
           make defconfig
-          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
+          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
           for package in $REQUESTED_PACKAGES; do
             if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
               echo "::error::Requested package was not selected by Kconfig: ${package}"
@@ -210,9 +211,11 @@ jobs:
           find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
-          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2; do
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
             grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
           done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
           rm -rf "$IMAGE_DIR/packages"
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"

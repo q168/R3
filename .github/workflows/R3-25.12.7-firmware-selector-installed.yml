@@ -56,7 +56,7 @@ jobs:
         working-directory: openwrt
         run: |
           ./scripts/feeds update packages luci
-          ./scripts/feeds install luci
+          ./scripts/feeds install luci luci-ssl
 
       - name: Apply MIR3 platform patch
         run: |

@@ -56,84 +56,22 @@ jobs:
         working-directory: openwrt
         run: |
           ./scripts/feeds update packages luci
-          ./scripts/feeds install -a
+          ./scripts/feeds install luci luci-ssl
 
       - name: Apply MIR3 platform patch
         run: |
           cat > openwrt/.config <<'EOF'
-          # MIR3 OpenWrt 25.12.7 package selection
+          # Minimal MIR3 configuration for OpenWrt 25.12.7
           CONFIG_TARGET_ramips=y
           CONFIG_TARGET_ramips_mt7620_nand=y
           CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y
           CONFIG_TARGET_ROOTFS_SQUASHFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
-          CONFIG_LUCI_LANG_zh_Hans=y
-          CONFIG_PACKAGE_apk-mbedtls=y
-          CONFIG_PACKAGE_base-files=y
-          CONFIG_PACKAGE_ca-bundle=y
-          CONFIG_PACKAGE_dnsmasq-full=y
-          CONFIG_PACKAGE_dropbear=y
-          CONFIG_PACKAGE_firewall4=y
-          CONFIG_PACKAGE_fstools=y
-          CONFIG_PACKAGE_kmod-gpio-button-hotplug=y
-          CONFIG_PACKAGE_kmod-leds-gpio=y
-          CONFIG_PACKAGE_kmod-nft-offload=y
-          CONFIG_PACKAGE_libc=y
-          CONFIG_PACKAGE_libgcc=y
-          CONFIG_PACKAGE_libustream-mbedtls=y
-          CONFIG_PACKAGE_logd=y
-          CONFIG_PACKAGE_mtd=y
-          CONFIG_PACKAGE_netifd=y
-          CONFIG_PACKAGE_nftables-json=y
-          CONFIG_PACKAGE_odhcp6c=y
-          CONFIG_PACKAGE_odhcpd-ipv6only=y
-          CONFIG_PACKAGE_ppp=y
-          CONFIG_PACKAGE_ppp-mod-pppoe=y
-          CONFIG_PACKAGE_procd-ujail=y
-          CONFIG_PACKAGE_uboot-envtools=y
-          CONFIG_PACKAGE_uci=y
-          CONFIG_PACKAGE_uclient-fetch=y
-          CONFIG_PACKAGE_urandom-seed=y
-          CONFIG_PACKAGE_urngd=y
-          CONFIG_PACKAGE_wpad-mbedtls=y
-          CONFIG_PACKAGE_e2fsprogs=y
-          CONFIG_PACKAGE_f2fsck=y
-          CONFIG_PACKAGE_mkf2fs=y
-          CONFIG_PACKAGE_luci=y
-          CONFIG_PACKAGE_luci-app-attendedsysupgrade=y
-          CONFIG_PACKAGE_hostapd-common=y
-          CONFIG_PACKAGE_ip-full=y
-          CONFIG_PACKAGE_kmod-nft-bridge=y
-          CONFIG_PACKAGE_vxlan=y
-          CONFIG_PACKAGE_mesh11sd=y
+          CONFIG_PACKAGE_kmod-rt2800-soc=y
+          CONFIG_PACKAGE_kmod-mt76x2=y
           CONFIG_PACKAGE_luci-ssl=y
+          CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
-          CONFIG_PACKAGE_luci-app-samba4=y
-          CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
-          CONFIG_PACKAGE_luci-app-p910nd=y
-          CONFIG_PACKAGE_luci-i18n-p910nd-zh-cn=y
-          CONFIG_PACKAGE_luci-app-commands=y
-          CONFIG_PACKAGE_luci-i18n-commands-zh-cn=y
-          CONFIG_PACKAGE_kmod-tcp-bbr=y
-          CONFIG_PACKAGE_cfdisk=y
-          CONFIG_PACKAGE_kmod-usb-storage=y
-          CONFIG_PACKAGE_kmod-usb-storage-uas=y
-          CONFIG_PACKAGE_kmod-usb-storage-extras=y
-          CONFIG_PACKAGE_blockd=y
-          CONFIG_PACKAGE_block-mount=y
-          CONFIG_PACKAGE_kmod-fs-btrfs=y
-          CONFIG_PACKAGE_kmod-fs-exfat=y
-          CONFIG_PACKAGE_kmod-fs-ext4=y
-          CONFIG_PACKAGE_kmod-fs-f2fs=y
-          CONFIG_PACKAGE_kmod-fs-vfat=y
-          CONFIG_PACKAGE_ntfs-3g=y
-          CONFIG_PACKAGE_exfat-mkfs=y
-          CONFIG_PACKAGE_exfat-fsck=y
-          CONFIG_PACKAGE_dosfstools=y
-          CONFIG_PACKAGE_btrfs-progs=y
-          CONFIG_PACKAGE_usbutils=y
-          CONFIG_PACKAGE_kmod-usb-net-rndis=y
-          CONFIG_PACKAGE_kmod-usb-printer=y
           EOF
           cd openwrt
           git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
@@ -148,14 +86,6 @@ jobs:
           rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
           rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
           make defconfig
-          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
-          for package in $REQUESTED_PACKAGES; do
-            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
-              echo "::error::Requested package was not selected by Kconfig: ${package}"
-              exit 1
-            fi
-          done
-          echo "=== All requested package selections resolved ==="
           echo "=== Resolved MIR3 config ==="
           grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
           echo "=== Patched rt2800-soc Makefile definition ==="

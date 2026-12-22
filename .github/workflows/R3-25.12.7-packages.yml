@@ -68,7 +68,7 @@ jobs:
             luci-app-p910nd \
             luci-app-commands \
             mesh11sd \
-            ntfs-3g exfatprogs btrfs-progs usbutils
+            ntfs-3g exfatprogs btrfs-progs usbutils dosfstools
 
       - name: Apply MIR3 platform patch
         run: |

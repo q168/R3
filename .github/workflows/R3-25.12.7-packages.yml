@@ -52,11 +52,23 @@ jobs:
           grep -Fq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.7)' include/version.mk
           grep -q '^KERNEL_PATCHVER:=6.12$' target/linux/ramips/Makefile
 
-      - name: Update and install required feeds
+      - name: Update and install only required feeds and packages
         working-directory: openwrt
         run: |
-          ./scripts/feeds update packages luci
-          ./scripts/feeds install -a
+          # Keep the pinned OpenWrt feed revisions, but exclude unused telephony/video feeds.
+          awk '$1 == "src-git" && ($2 == "packages" || $2 == "luci" || $2 == "routing")' feeds.conf.default > feeds.conf
+          test "$(wc -l < feeds.conf)" -eq 3
+          ./scripts/feeds update packages luci routing
+          test -f feeds/routing/net/mesh11sd/Makefile
+          # feeds install resolves each requested package's feed dependencies recursively.
+          ./scripts/feeds install \
+            luci luci-ssl \
+            luci-app-attendedsysupgrade \
+            luci-app-samba4 \
+            luci-app-p910nd \
+            luci-app-commands \
+            mesh11sd \
+            ntfs-3g exfatprogs btrfs-progs usbutils
 
       - name: Apply MIR3 platform patch
         run: |
@@ -96,6 +108,7 @@ jobs:
           CONFIG_PACKAGE_urandom-seed=y
           CONFIG_PACKAGE_urngd=y
           CONFIG_PACKAGE_wpad-mbedtls=y
+          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
           CONFIG_PACKAGE_e2fsprogs=y
           CONFIG_PACKAGE_f2fsck=y
           CONFIG_PACKAGE_mkf2fs=y
@@ -138,6 +151,898 @@ jobs:
           cd openwrt
           git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
           git apply "$GITHUB_WORKSPACE/$PATCH_FILE"
+          # This full Mesh-enabled profile needs wpad-mbedtls; the lean base
+          # firmware keeps wpad-basic-mbedtls as its platform default.
+          TARGET_MK="target/linux/ramips/mt7620_nand/target.mk"
+          grep -q '^DEFAULT_PACKAGES += kmod-rt2800-soc wpad-basic-mbedtls swconfig
+
+      - name: Resolve and verify configuration
+        working-directory: openwrt
+        run: |
+          # The package scanner tracks package/Makefile but not included ralink.mk.
+          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
+          rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          cp .config .config.requested
+          set -o pipefail
+          make defconfig 2>&1 | tee "$GITHUB_WORKSPACE/defconfig.log"
+          if grep -q 'recursive dependency detected' "$GITHUB_WORKSPACE/defconfig.log"; then
+            echo "::error::Kconfig reported recursive package dependencies"
+            grep -A2 -B1 'recursive dependency detected' "$GITHUB_WORKSPACE/defconfig.log"
+            exit 1
+          fi
+          REQUESTED_PACKAGES="$(sed -n 's/^CONFIG_PACKAGE_\\(.*\\)=y$/\\1/p' .config.requested)"
+          missing_packages=()
+          for package in $REQUESTED_PACKAGES; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              missing_packages+=("$package")
+            fi
+          done
+          if ((${#missing_packages[@]} > 0)); then
+            printf '::error::Requested packages not selected by Kconfig: %s\\n' "${missing_packages[*]}"
+            exit 1
+          fi
+          grep -q '^CONFIG_PACKAGE_wpad-mbedtls=y
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -q 'wpad-basic-mbedtls' "$TARGET_MK"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
+
+      - name: Resolve and verify configuration
+        working-directory: openwrt
+        run: |
+          # The package scanner tracks package/Makefile but not included ralink.mk.
+          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
+          rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          make defconfig
+          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
+          for package in $REQUESTED_PACKAGES; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              echo "::error::Requested package was not selected by Kconfig: ${package}"
+              exit 1
+            fi
+          done
+          echo "=== All requested package selections resolved ==="
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ .config
+          ! grep -q '^CONFIG_PACKAGE_wpad-basic-mbedtls=y
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -q 'wpad-basic-mbedtls' "$TARGET_MK"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
+
+      - name: Resolve and verify configuration
+        working-directory: openwrt
+        run: |
+          # The package scanner tracks package/Makefile but not included ralink.mk.
+          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
+          rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          make defconfig
+          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
+          for package in $REQUESTED_PACKAGES; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              echo "::error::Requested package was not selected by Kconfig: ${package}"
+              exit 1
+            fi
+          done
+          echo "=== All requested package selections resolved ==="
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ .config
+          grep -q '^CONFIG_PACKAGE_mesh11sd=y
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -q 'wpad-basic-mbedtls' "$TARGET_MK"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
+
+      - name: Resolve and verify configuration
+        working-directory: openwrt
+        run: |
+          # The package scanner tracks package/Makefile but not included ralink.mk.
+          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
+          rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          make defconfig
+          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
+          for package in $REQUESTED_PACKAGES; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              echo "::error::Requested package was not selected by Kconfig: ${package}"
+              exit 1
+            fi
+          done
+          echo "=== All requested package selections resolved ==="
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ .config
+          grep -q '^Package: mesh11sd
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -q 'wpad-basic-mbedtls' "$TARGET_MK"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
+
+      - name: Resolve and verify configuration
+        working-directory: openwrt
+        run: |
+          # The package scanner tracks package/Makefile but not included ralink.mk.
+          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
+          rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          make defconfig
+          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
+          for package in $REQUESTED_PACKAGES; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              echo "::error::Requested package was not selected by Kconfig: ${package}"
+              exit 1
+            fi
+          done
+          echo "=== All requested package selections resolved ==="
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ tmp/.packageinfo
+          echo "=== All requested package selections resolved ==="
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          grep -qE '^(libgcc1|libgcc) - ' "$IMAGE_DIR"/*.manifest
+          grep -qE '^libustream-mbedtls20201210 - ' "$IMAGE_DIR"/*.manifest
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -q 'wpad-basic-mbedtls' "$TARGET_MK"
           grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
 
       - name: Resolve and verify configuration

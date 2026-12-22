@@ -104,7 +104,138 @@ jobs:
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci=y
+          grep -q '^CONFIG_PACKAGE_luci=y          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30
+ .config
           grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
           grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config

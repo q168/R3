@@ -106,7 +106,6 @@ jobs:
           CONFIG_PACKAGE_kmod-nft-bridge=y
           CONFIG_PACKAGE_vxlan=y
           CONFIG_PACKAGE_mesh11sd=y
-          CONFIG_PACKAGE_luci-ssl=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_PACKAGE_luci-app-samba4=y
           CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
@@ -148,7 +147,7 @@ jobs:
           rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
           rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
           make defconfig
-          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-ssl luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
+          REQUESTED_PACKAGES='apk-mbedtls base-files ca-bundle dnsmasq-full dropbear firewall4 fstools kmod-gpio-button-hotplug kmod-leds-gpio kmod-nft-offload libc libgcc libustream-mbedtls logd mtd netifd nftables-json odhcp6c odhcpd-ipv6only ppp ppp-mod-pppoe procd-ujail uboot-envtools uci uclient-fetch urandom-seed urngd wpad-mbedtls e2fsprogs f2fsck mkf2fs luci luci-app-attendedsysupgrade hostapd-common ip-full kmod-nft-bridge vxlan mesh11sd luci-i18n-base-zh-cn luci-app-samba4 luci-i18n-samba4-zh-cn luci-app-p910nd luci-i18n-p910nd-zh-cn luci-app-commands luci-i18n-commands-zh-cn kmod-tcp-bbr cfdisk kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils kmod-usb-net-rndis kmod-usb-printer'
           for package in $REQUESTED_PACKAGES; do
             if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
               echo "::error::Requested package was not selected by Kconfig: ${package}"
@@ -157,7 +156,7 @@ jobs:
           done
           echo "=== All requested package selections resolved ==="
           echo "=== Resolved MIR3 config ==="
-          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-ssl|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
           echo "=== Patched rt2800-soc Makefile definition ==="
           grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
           echo "=== rt2800-soc package definition ==="
@@ -174,7 +173,6 @@ jobs:
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci-ssl=y$' .config
           grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
           grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config

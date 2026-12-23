@@ -21,6 +21,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 360
     steps:
       - name: Checkout this repository
         uses: actions/checkout@v4
@@ -231,7 +232,25 @@ jobs:
       - name: Compile firmware
         working-directory: openwrt
         run: |
-          make -j"$(nproc)" || make -j1 V=s
+          set -o pipefail
+          : > "$GITHUB_WORKSPACE/compile-parallel.log"
+          : > "$GITHUB_WORKSPACE/compile-serial.log"
+          if ! make -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/compile-parallel.log"; then
+            echo "::warning::Parallel build failed; retrying serial verbose build"
+            make -j1 V=s 2>&1 | tee "$GITHUB_WORKSPACE/compile-serial.log"
+          fi
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-build-diagnostics-${{ github.run_number }}
+          path: |
+            defconfig.log
+            compile-parallel.log
+            compile-serial.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Verify and collect MIR3 images
         working-directory: openwrt

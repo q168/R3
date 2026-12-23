@@ -232,13 +232,38 @@ jobs:
       - name: Compile firmware
         working-directory: openwrt
         run: |
+          # Keep the shell alive long enough to record both build attempts and
+          # their exit codes. Capture PIPESTATUS immediately after each pipeline.
+          set +e
           set -o pipefail
           : > "$GITHUB_WORKSPACE/compile-parallel.log"
           : > "$GITHUB_WORKSPACE/compile-serial.log"
-          if ! make -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/compile-parallel.log"; then
-            echo "::warning::Parallel build failed; retrying serial verbose build"
-            make -j1 V=s 2>&1 | tee "$GITHUB_WORKSPACE/compile-serial.log"
+          : > "$GITHUB_WORKSPACE/compile-status.log"
+          {
+            echo "=== Runner resources before compilation ==="
+            date -u
+            nproc
+            free -h || true
+            df -h "$GITHUB_WORKSPACE" || true
+          } | tee "$GITHUB_WORKSPACE/compile-status.log"
+
+          make -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/compile-parallel.log"
+          parallel_status=${PIPESTATUS[0]}
+          echo "parallel_exit_code=$parallel_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+
+          if [ "$parallel_status" -ne 0 ]; then
+            echo "::warning::Parallel build failed; starting serial verbose diagnostic retry"
+            echo "=== Serial verbose retry started ===" | tee "$GITHUB_WORKSPACE/compile-serial.log"
+            date -u | tee -a "$GITHUB_WORKSPACE/compile-serial.log"
+            make -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/compile-serial.log"
+            serial_status=${PIPESTATUS[0]}
+            echo "serial_exit_code=$serial_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+            echo "=== Runner resources after serial retry ===" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+            free -h 2>&1 | tee -a "$GITHUB_WORKSPACE/compile-status.log" || true
+            df -h "$GITHUB_WORKSPACE" 2>&1 | tee -a "$GITHUB_WORKSPACE/compile-status.log" || true
+            exit "$serial_status"
           fi
+          exit 0
 
       - name: Upload build diagnostics
         if: always()
@@ -249,6 +274,7 @@ jobs:
             defconfig.log
             compile-parallel.log
             compile-serial.log
+            compile-status.log
           if-no-files-found: warn
           retention-days: 14
 

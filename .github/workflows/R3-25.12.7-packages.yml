@@ -279,7 +279,8 @@ jobs:
           path: |
             defconfig.log
             compile-parallel.log
-            compile-serial.log
+            compile-linux.log
+            compile-elfutils.log
             compile-status.log
           if-no-files-found: warn
           retention-days: 14

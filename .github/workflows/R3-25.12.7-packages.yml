@@ -232,12 +232,13 @@ jobs:
       - name: Compile firmware
         working-directory: openwrt
         run: |
-          # Keep the shell alive long enough to record both build attempts and
-          # their exit codes. Capture PIPESTATUS immediately after each pipeline.
+          # Do not repeat the entire firmware build serially after a failure.
+          # Capture the parallel failure, then isolate the two known failing targets.
           set +e
           set -o pipefail
           : > "$GITHUB_WORKSPACE/compile-parallel.log"
-          : > "$GITHUB_WORKSPACE/compile-serial.log"
+          : > "$GITHUB_WORKSPACE/compile-linux.log"
+          : > "$GITHUB_WORKSPACE/compile-elfutils.log"
           : > "$GITHUB_WORKSPACE/compile-status.log"
           {
             echo "=== Runner resources before compilation ==="
@@ -252,16 +253,21 @@ jobs:
           echo "parallel_exit_code=$parallel_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
 
           if [ "$parallel_status" -ne 0 ]; then
-            echo "::warning::Parallel build failed; starting serial verbose diagnostic retry"
-            echo "=== Serial verbose retry started ===" | tee "$GITHUB_WORKSPACE/compile-serial.log"
-            date -u | tee -a "$GITHUB_WORKSPACE/compile-serial.log"
-            make -j1 V=s 2>&1 | tee -a "$GITHUB_WORKSPACE/compile-serial.log"
-            serial_status=${PIPESTATUS[0]}
-            echo "serial_exit_code=$serial_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
-            echo "=== Runner resources after serial retry ===" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
-            free -h 2>&1 | tee -a "$GITHUB_WORKSPACE/compile-status.log" || true
-            df -h "$GITHUB_WORKSPACE" 2>&1 | tee -a "$GITHUB_WORKSPACE/compile-status.log" || true
-            exit "$serial_status"
+            echo "::warning::Parallel firmware build failed; collecting focused verbose diagnostics."
+            timeout 30m make -j1 V=s package/kernel/linux/compile 2>&1 | tee "$GITHUB_WORKSPACE/compile-linux.log"
+            linux_status=${PIPESTATUS[0]}
+            echo "linux_target_exit_code=$linux_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+
+            timeout 30m make -j1 V=s package/libs/elfutils/compile 2>&1 | tee "$GITHUB_WORKSPACE/compile-elfutils.log"
+            elfutils_status=${PIPESTATUS[0]}
+            echo "elfutils_target_exit_code=$elfutils_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+
+            {
+              echo "=== Runner resources after focused diagnostics ==="
+              free -h || true
+              df -h "$GITHUB_WORKSPACE" || true
+            } | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+            exit 1
           fi
           exit 0
 

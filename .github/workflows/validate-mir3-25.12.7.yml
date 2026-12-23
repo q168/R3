@@ -8,6 +8,7 @@ on:
       - "openwrt-25127-mir3.patch"
       - ".github/workflows/R3-25.12.7-firmware-selector-installed.yml"
       - ".github/workflows/R3-25.12.7-packages.yml"
+      - ".github/workflows/validate-mir3-25.12.7.yml"
   workflow_dispatch:
 
 permissions:

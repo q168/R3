@@ -265,6 +265,121 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      - name: Independently verify MIR3 initramfs kernel
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          IMAGE="$(find "$IMAGE_DIR" -maxdepth 1 -type f -name '*-initramfs-kernel.bin' -print -quit)"
+          test -n "$IMAGE"
+          test -s "$IMAGE"
+          mkdir -p "$GITHUB_WORKSPACE/verification"
+
+          # Confirm the actual kernel build was configured with an embedded initramfs.
+          KERNEL_CONFIG="$(find build_dir -path '*/linux-mt7620_nand/linux-6.12*/.config' -print -quit)"
+          test -n "$KERNEL_CONFIG"
+          grep -Fxq 'CONFIG_BLK_DEV_INITRD=y' "$KERNEL_CONFIG"
+          grep -Eq '^CONFIG_INITRAMFS_SOURCE="[^"]+"' "$KERNEL_CONFIG"
+
+          # The kernel build's generated newc archive is the payload embedded in vmlinux.
+          INITRAMFS_CPIO="$(find build_dir -path '*/linux-mt7620_nand/linux-6.12*/usr/initramfs_data.cpio' -type f -print -quit)"
+          test -n "$INITRAMFS_CPIO"
+          test -s "$INITRAMFS_CPIO"
+
+          python3 - "$IMAGE" "$INITRAMFS_CPIO" "$KERNEL_CONFIG" <<'PY'
+          import hashlib
+          import pathlib
+          import struct
+          import sys
+          import zlib
+
+          image = pathlib.Path(sys.argv[1])
+          cpio = pathlib.Path(sys.argv[2])
+          config = pathlib.Path(sys.argv[3])
+          data = image.read_bytes()
+          if len(data) <= 64:
+              raise SystemExit("initramfs kernel image is unexpectedly short")
+
+          # MIR3 uses the ramips Device/Default pipeline: kernel-bin | append-dtb |
+          # lzma | uImage. Validate the legacy uImage header and its payload CRCs.
+          fields = struct.unpack(">7I4B32s", data[:64])
+          magic, header_crc, timestamp, payload_size, load, entry, payload_crc = fields[:7]
+          os_id, arch, image_type, compression = fields[7:11]
+          if magic != 0x27051956:
+              raise SystemExit(f"unexpected uImage magic: 0x{magic:08x}")
+          header = bytearray(data[:64])
+          header[4:8] = b"\\x00\\x00\\x00\\x00"
+          if zlib.crc32(header) & 0xffffffff != header_crc:
+              raise SystemExit("uImage header CRC mismatch")
+          payload = data[64:]
+          if payload_size != len(payload):
+              raise SystemExit(f"uImage payload length mismatch: header={payload_size}, actual={len(payload)}")
+          if zlib.crc32(payload) & 0xffffffff != payload_crc:
+              raise SystemExit("uImage payload CRC mismatch")
+          if (os_id, arch, image_type, compression) != (5, 5, 2, 3):
+              raise SystemExit(
+                  "unexpected uImage type tuple "
+                  f"(os={os_id}, arch={arch}, type={image_type}, comp={compression}); "
+                  "expected Linux/MIPS/kernel/LZMA"
+              )
+
+          # Parse the generated initramfs newc archive and require essential boot files.
+          archive = cpio.read_bytes()
+          names = set()
+          offset = 0
+          while offset + 110 <= len(archive):
+              header = archive[offset:offset + 110]
+              if header[:6] not in (b"070701", b"070702"):
+                  raise SystemExit(f"invalid newc CPIO header at offset {offset}")
+              try:
+                  file_size = int(header[54:62], 16)
+                  name_size = int(header[94:102], 16)
+              except ValueError as exc:
+                  raise SystemExit(f"invalid newc CPIO numeric field: {exc}")
+              name_start = offset + 110
+              name_end = name_start + name_size
+              if name_size < 1 or name_end > len(archive):
+                  raise SystemExit("invalid newc CPIO pathname length")
+              name = archive[name_start:name_end - 1].decode("utf-8", "replace")
+              names.add(name.lstrip("./"))
+              data_start = (name_end + 3) & ~3
+              data_end = data_start + file_size
+              if data_end > len(archive):
+                  raise SystemExit(f"truncated CPIO member: {name}")
+              offset = (data_end + 3) & ~3
+              if name == "TRAILER!!!":
+                  break
+          else:
+              raise SystemExit("newc CPIO trailer not found")
+
+          required = {"init", "etc", "sbin/init"}
+          missing = sorted(required - names)
+          if missing:
+              raise SystemExit("initramfs is missing essential entries: " + ", ".join(missing))
+
+          report = [
+              "MIR3 initramfs-kernel.bin independent verification: PASS",
+              f"image={image}",
+              f"image_size={len(data)}",
+              f"image_sha256={hashlib.sha256(data).hexdigest()}",
+              f"uimage_load=0x{load:08x}",
+              f"uimage_entry=0x{entry:08x}",
+              f"uimage_payload_size={payload_size}",
+              f"initramfs_cpio={cpio}",
+              f"initramfs_cpio_size={len(archive)}",
+              f"initramfs_entries={len(names)}",
+              "required_entries=init,etc,sbin/init",
+              f"kernel_config={config}",
+          ]
+          pathlib.Path(sys.argv[1] + ".verification.txt").write_text("\\n".join(report) + "\\n")
+          print("\\n".join(report))
+          PY
+          cat "$IMAGE.verification.txt"
+          cp "$IMAGE.verification.txt" "$GITHUB_WORKSPACE/verification/initramfs-kernel-verification.txt"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/verification/initramfs-kernel.config"
+          cp "$INITRAMFS_CPIO" "$GITHUB_WORKSPACE/verification/initramfs_data.cpio"
+
       - name: Verify and collect MIR3 images
         working-directory: openwrt
         run: |

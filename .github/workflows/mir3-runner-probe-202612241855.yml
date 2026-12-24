@@ -1,0 +1,32 @@
+name: MIR3 Runner Pool Probe - 202612241855
+
+on:
+  push:
+    branches:
+      - mir3/openwrt-25.12.7
+    paths:
+      - ".github/workflows/mir3-runner-probe-202612241855.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Confirm runner allocation and report resources
+        run: |
+          set -euxo pipefail
+          echo "runner_label=${{ matrix.os }}"
+          date -u
+          uname -a
+          nproc
+          free -h
+          df -h
+          echo "RUNNER_PROBE_OK"

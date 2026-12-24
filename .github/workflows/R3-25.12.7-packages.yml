@@ -249,8 +249,26 @@ jobs:
             df -h "$GITHUB_WORKSPACE" || true
           } | tee "$GITHUB_WORKSPACE/compile-status.log"
 
-          make -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/compile-parallel.log"
-          parallel_status=${PIPESTATUS[0]}
+          # Limit compiler concurrency while investigating repeated runner loss.
+          # Record a one-minute heartbeat so resource pressure is visible in the live job log.
+          make -j2 2>&1 | tee "$GITHUB_WORKSPACE/compile-parallel.log" &
+          build_pid=$!
+          (
+            while kill -0 "$build_pid" 2>/dev/null; do
+              {
+                echo "=== compile heartbeat $(date -u +%FT%TZ) ==="
+                free -h || true
+                df -h "$GITHUB_WORKSPACE" || true
+                ps -eo pid,ppid,%cpu,%mem,rss,stat,comm --sort=-rss | head -20 || true
+              } | tee -a "$GITHUB_WORKSPACE/compile-status.log"
+              sleep 60
+            done
+          ) &
+          monitor_pid=$!
+          wait "$build_pid"
+          parallel_status=$?
+          kill "$monitor_pid" 2>/dev/null || true
+          wait "$monitor_pid" 2>/dev/null || true
           echo "parallel_exit_code=$parallel_status" | tee -a "$GITHUB_WORKSPACE/compile-status.log"
 
           if [ "$parallel_status" -ne 0 ]; then

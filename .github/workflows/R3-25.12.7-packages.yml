@@ -280,9 +280,9 @@ jobs:
           echo "Initramfs image: $IMAGE ($(stat -c %s "$IMAGE") bytes)"
           mkdir -p "$GITHUB_WORKSPACE/verification"
 
-          # OpenWrt's KERNEL_BUILD_DIR is linux-$(BOARD)_$(SUBTARGET), here
-          # linux-ramips_mt7620. The NAND device target does not rename this dir.
-          KERNEL_BUILD_DIR="$(find build_dir -type d -path '*/linux-ramips_mt7620/linux-6.12*' -print -quit)"
+          # OpenWrt's KERNEL_BUILD_DIR is linux-$(BOARD)_$(SUBTARGET). The MIR3 patch
+          # adds the mt7620_nand subtarget, so this directory is linux-ramips_mt7620_nand.
+          KERNEL_BUILD_DIR="$(find build_dir -type d -path '*/linux-ramips_mt7620_nand/linux-6.12*' -print -quit)"
           if [ -z "$KERNEL_BUILD_DIR" ]; then
             echo "::error::MIR3 kernel build directory was not found; available kernel dirs:"
             find build_dir -type d -path '*/linux-*/linux-*' -print | sort | tail -40 || true

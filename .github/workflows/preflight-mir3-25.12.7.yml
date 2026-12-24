@@ -70,10 +70,21 @@ jobs:
           dts = pathlib.Path("target/linux/ramips/dts/mt7620a_xiaomi_miwifi-r3.dts").read_text()
           expected = {"Bootloader":(0,0x40000),"Config":(0x40000,0x40000),"Bdata":(0x80000,0x40000),"factory":(0xc0000,0x40000),"crash":(0x100000,0x40000),"crash_syslog":(0x140000,0x40000),"reserved0":(0x180000,0x80000),"kernel_stock":(0x200000,0x400000),"kernel":(0x600000,0x400000),"ubi":(0xa00000,0x7600000)}
           found = {}
-          for block in re.findall(r'partition@[^{}]+\{([^{}]*)\}', dts, re.S):
-              label = re.search(r'label\s*=\s*"([^"]+)"', block)
-              reg = re.search(r'reg\s*=\s*<\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s*>', block)
-              if label and reg: found[label.group(1)] = (int(reg.group(1),16), int(reg.group(2),16))
+          for match in re.finditer(r'partition@[^\\s{]+\\s*\\{', dts):
+              start = match.end()
+              depth = 1
+              pos = start
+              while pos < len(dts) and depth:
+                  if dts[pos] == "{": depth += 1
+                  elif dts[pos] == "}": depth -= 1
+                  pos += 1
+              if depth:
+                  raise SystemExit("unbalanced DTS partition braces")
+              block = dts[start:pos-1]
+              label = re.search(r'label\\s*=\\s*"([^"]+)"', block)
+              reg = re.search(r'reg\\s*=\\s*<\\s*(0x[0-9a-fA-F]+)\\s+(0x[0-9a-fA-F]+)\\s*>', block)
+              if label and reg:
+                  found[label.group(1)] = (int(reg.group(1),16), int(reg.group(2),16))
           assert found == expected, f"DTS partition map differs: {found}"
           spans = sorted((a,a+s,n) for n,(a,s) in found.items())
           for x,y in zip(spans,spans[1:]): assert x[1] == y[0], f"gap/overlap {x} {y}"

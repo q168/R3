@@ -411,6 +411,9 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/firmware"
           cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
           cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          mkdir -p "$GITHUB_WORKSPACE/firmware/verification"
+          cp "$GITHUB_WORKSPACE/verification/initramfs-kernel-verification.txt" "$GITHUB_WORKSPACE/firmware/verification/"
+          cp "$GITHUB_WORKSPACE/verification/initramfs-kernel.config" "$GITHUB_WORKSPACE/firmware/verification/"
           cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
           printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
           cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'

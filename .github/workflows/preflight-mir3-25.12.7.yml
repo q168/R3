@@ -45,6 +45,11 @@ jobs:
           cd openwrt
           git apply --check "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
           git apply "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          TARGET_MK="target/linux/ramips/mt7620_nand/target.mk"
+          grep -Fq 'DEFAULT_PACKAGES += kmod-rt2800-soc wpad-basic-mbedtls swconfig' "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -Fq 'wpad-basic-mbedtls' "$TARGET_MK"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
           test -f target/linux/ramips/mt7620_nand/target.mk
           test -f target/linux/ramips/mt7620_nand/config-6.12
           test -f target/linux/ramips/image/mt7620_nand.mk
@@ -80,18 +85,53 @@ jobs:
         working-directory: openwrt
         run: |
           cat > .config <<'EOF'
+          # MIR3 OpenWrt 25.12.7 package selection
           CONFIG_TARGET_ramips=y
           CONFIG_TARGET_ramips_mt7620_nand=y
           CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y
           CONFIG_TARGET_ROOTFS_SQUASHFS=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_apk-mbedtls=y
+          CONFIG_PACKAGE_base-files=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_dropbear=y
+          CONFIG_PACKAGE_firewall4=y
+          CONFIG_PACKAGE_fstools=y
+          CONFIG_PACKAGE_kmod-gpio-button-hotplug=y
+          CONFIG_PACKAGE_kmod-leds-gpio=y
+          CONFIG_PACKAGE_kmod-nft-offload=y
+          CONFIG_PACKAGE_libc=y
+          CONFIG_PACKAGE_libgcc=y
+          CONFIG_PACKAGE_libustream-mbedtls=y
+          CONFIG_PACKAGE_logd=y
+          CONFIG_PACKAGE_mtd=y
+          CONFIG_PACKAGE_netifd=y
+          CONFIG_PACKAGE_nftables-json=y
+          CONFIG_PACKAGE_odhcp6c=y
+          CONFIG_PACKAGE_odhcpd-ipv6only=y
+          CONFIG_PACKAGE_ppp=y
+          CONFIG_PACKAGE_ppp-mod-pppoe=y
+          CONFIG_PACKAGE_procd-ujail=y
+          CONFIG_PACKAGE_uboot-envtools=y
+          CONFIG_PACKAGE_uci=y
+          CONFIG_PACKAGE_uclient-fetch=y
+          CONFIG_PACKAGE_urandom-seed=y
+          CONFIG_PACKAGE_urngd=y
           CONFIG_PACKAGE_wpad-mbedtls=y
           # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
-          CONFIG_PACKAGE_mesh11sd=y
+          CONFIG_PACKAGE_e2fsprogs=y
+          CONFIG_PACKAGE_f2fsck=y
+          CONFIG_PACKAGE_mkf2fs=y
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_luci-ssl=y
           CONFIG_PACKAGE_luci-app-attendedsysupgrade=y
+          CONFIG_PACKAGE_hostapd-common=y
+          CONFIG_PACKAGE_ip-full=y
+          CONFIG_PACKAGE_kmod-nft-bridge=y
+          CONFIG_PACKAGE_vxlan=y
+          CONFIG_PACKAGE_mesh11sd=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_PACKAGE_luci-app-samba4=y
           CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
@@ -99,10 +139,13 @@ jobs:
           CONFIG_PACKAGE_luci-i18n-p910nd-zh-cn=y
           CONFIG_PACKAGE_luci-app-commands=y
           CONFIG_PACKAGE_luci-i18n-commands-zh-cn=y
+          CONFIG_PACKAGE_kmod-tcp-bbr=y
+          CONFIG_PACKAGE_cfdisk=y
           CONFIG_PACKAGE_kmod-usb-storage=y
           CONFIG_PACKAGE_kmod-usb-storage-uas=y
           CONFIG_PACKAGE_kmod-usb-storage-extras=y
-          CONFIG_PACKAGE_kmod-usb-printer=y
+          CONFIG_PACKAGE_blockd=y
+          CONFIG_PACKAGE_block-mount=y
           CONFIG_PACKAGE_kmod-fs-btrfs=y
           CONFIG_PACKAGE_kmod-fs-exfat=y
           CONFIG_PACKAGE_kmod-fs-ext4=y
@@ -115,22 +158,7 @@ jobs:
           CONFIG_PACKAGE_btrfs-progs=y
           CONFIG_PACKAGE_usbutils=y
           CONFIG_PACKAGE_kmod-usb-net-rndis=y
-          CONFIG_PACKAGE_blockd=y
-          CONFIG_PACKAGE_block-mount=y
-          CONFIG_PACKAGE_cfdisk=y
-          CONFIG_PACKAGE_e2fsprogs=y
-          CONFIG_PACKAGE_f2fsck=y
-          CONFIG_PACKAGE_mkf2fs=y
-          CONFIG_PACKAGE_kmod-tcp-bbr=y
-          CONFIG_PACKAGE_dnsmasq-full=y
-          CONFIG_PACKAGE_dropbear=y
-          CONFIG_PACKAGE_firewall4=y
-          CONFIG_PACKAGE_mtd=y
-          CONFIG_PACKAGE_uboot-envtools=y
-          CONFIG_PACKAGE_ppp=y
-          CONFIG_PACKAGE_ppp-mod-pppoe=y
-          CONFIG_PACKAGE_kmod-rt2800-soc=y
-          CONFIG_PACKAGE_kmod-mt76x2=y
+          CONFIG_PACKAGE_kmod-usb-printer=y
           EOF
           rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
           cp .config .config.requested

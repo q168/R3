@@ -147,7 +147,7 @@ jobs:
           rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
           cp .config .config.requested
           make defconfig 2>&1 | tee "$GITHUB_WORKSPACE/defconfig.log"
-          REQUESTED_PACKAGES="$(sed -n 's/^CONFIG_PACKAGE_\\(.*\\)=y$/\\1/p' .config.requested)"
+          REQUESTED_PACKAGES="$(sed -n 's/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' .config.requested)"
           missing_packages=()
           for package in $REQUESTED_PACKAGES; do
             if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
@@ -155,7 +155,7 @@ jobs:
             fi
           done
           if (("${#missing_packages[@]}" > 0)); then
-            printf '::error::Requested packages not selected: %s\\n' "${missing_packages[*]}"
+            printf '::error::Requested packages not selected: %s\n' "${missing_packages[*]}"
             exit 1
           fi
           grep -Fxq 'CONFIG_PACKAGE_wpad-mbedtls=y' .config

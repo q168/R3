@@ -309,7 +309,7 @@ jobs:
           if magic != 0x27051956:
               raise SystemExit(f"unexpected uImage magic: 0x{magic:08x}")
           header = bytearray(data[:64])
-          header[4:8] = b"\\x00\\x00\\x00\\x00"
+          header[4:8] = b"\x00\x00\x00\x00"
           if zlib.crc32(header) & 0xffffffff != header_crc:
               raise SystemExit("uImage header CRC mismatch")
           payload = data[64:]
@@ -372,8 +372,8 @@ jobs:
               "required_entries=init,etc,sbin/init",
               f"kernel_config={config}",
           ]
-          pathlib.Path(sys.argv[1] + ".verification.txt").write_text("\\n".join(report) + "\\n")
-          print("\\n".join(report))
+          pathlib.Path(sys.argv[1] + ".verification.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
           PY
           cat "$IMAGE.verification.txt"
           cp "$IMAGE.verification.txt" "$GITHUB_WORKSPACE/verification/initramfs-kernel-verification.txt"

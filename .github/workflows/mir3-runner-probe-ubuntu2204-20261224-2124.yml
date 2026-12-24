@@ -1,0 +1,25 @@
+name: MIR3 Runner Pool Probe - ubuntu-22.04 - 20261224-2124
+
+on:
+  push:
+    branches:
+      - mir3/openwrt-25.12.7
+    paths:
+      - ".github/workflows/mir3-runner-probe-ubuntu2204-20261224-2124.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner_probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 3
+    steps:
+      - name: Report runner allocation
+        run: |
+          echo "runner_name=$RUNNER_NAME"
+          echo "runner_os=$RUNNER_OS"
+          echo "runner_arch=$RUNNER_ARCH"
+          uname -a
+          df -h /

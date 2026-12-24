@@ -17,6 +17,7 @@ env:
   OPENWRT_COMMIT: 9b2171e9c4934faed2e074f9075c26686b55b505
   PATCH_FILE: openwrt-25127-mir3.patch
   TZ: Asia/Taipei
+  ACTIONS_RUNNER_DEBUG: 'true'
 
 jobs:
   build:

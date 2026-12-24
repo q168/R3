@@ -80,8 +80,9 @@ jobs:
           CONFIG_PACKAGE_kmod-rt2800-soc=y
           CONFIG_PACKAGE_kmod-mt76x2=y
           CONFIG_PACKAGE_luci=y
+          # LuCI translation packages are hidden Kconfig entries; this language
+          # selector includes available Simplified Chinese translations at defconfig.
           CONFIG_LUCI_LANG_zh_Hans=y
-          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
 
           # Keep the base-system package choices from the previous Packages profile.
           CONFIG_PACKAGE_apk-mbedtls=y
@@ -116,11 +117,8 @@ jobs:
           CONFIG_PACKAGE_luci-ssl=y
           CONFIG_PACKAGE_luci-app-attendedsysupgrade=y
           CONFIG_PACKAGE_luci-app-samba4=y
-          CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
           CONFIG_PACKAGE_luci-app-p910nd=y
-          CONFIG_PACKAGE_luci-i18n-p910nd-zh-cn=y
           CONFIG_PACKAGE_luci-app-commands=y
-          CONFIG_PACKAGE_luci-i18n-commands-zh-cn=y
 
           # Wireless mesh and networking
           CONFIG_PACKAGE_wpad-mbedtls=y
@@ -191,6 +189,10 @@ jobs:
           grep -Fxq 'CONFIG_PACKAGE_wpad-mbedtls=y' .config
           ! grep -Fxq 'CONFIG_PACKAGE_wpad-basic-mbedtls=y' .config
           grep -Fxq 'CONFIG_PACKAGE_mesh11sd=y' .config
+          # Confirm the language selector generated the hidden translation packages.
+          for package in luci-i18n-base-zh-cn luci-i18n-samba4-zh-cn luci-i18n-p910nd-zh-cn luci-i18n-commands-zh-cn; do
+            grep -Fxq "CONFIG_PACKAGE_${package}=y" .config
+          done
           echo "=== All requested packages survived defconfig ==="
           echo "=== Resolved MIR3 config ==="
           grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true

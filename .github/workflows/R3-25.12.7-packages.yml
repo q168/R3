@@ -277,7 +277,19 @@ jobs:
           find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
           find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
-          for package in kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 luci luci-ssl luci-app-samba4 luci-app-p910nd luci-app-commands mesh11sd wpad-mbedtls kmod-usb-storage kmod-usb-storage-uas kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat ntfs-3g btrfs-progs usbutils dosfstools; do
+          # Verify every requested feature package, including translations and
+          # filesystem/USB utilities, is actually present in the generated image.
+          for package in \
+            kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 \
+            luci luci-ssl luci-i18n-base-zh-cn luci-app-attendedsysupgrade \
+            luci-app-samba4 luci-i18n-samba4-zh-cn \
+            luci-app-p910nd luci-i18n-p910nd-zh-cn \
+            luci-app-commands luci-i18n-commands-zh-cn \
+            mesh11sd wpad-mbedtls hostapd-common ip-full kmod-nft-bridge vxlan kmod-tcp-bbr \
+            kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras \
+            blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat \
+            ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils e2fsprogs f2fsck mkf2fs \
+            kmod-usb-net-rndis kmod-usb-printer cfdisk; do
             grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
           done
           rm -rf "$IMAGE_DIR/packages"

@@ -1,0 +1,163 @@
+name: MIR3 25.12.7 Independent Preflight
+on:
+  push:
+    branches: [mir3/openwrt-25.12.7]
+    paths:
+      - openwrt-25127-mir3.patch
+      - .github/workflows/preflight-mir3-25.12.7.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  OPENWRT_REPO: https://github.com/openwrt/openwrt
+  OPENWRT_COMMIT: 9b2171e9c4934faed2e074f9075c26686b55b505
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        name: Checkout R3
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools python3-pyelftools rsync swig unzip zlib1g-dev file wget curl device-tree-compiler libelf-dev xsltproc zstd qemu-utils libgmp3-dev libmpc-dev libmpfr-dev python3-yaml
+      - name: Checkout pinned OpenWrt
+        run: |
+          git init openwrt
+          cd openwrt
+          git remote add origin "$OPENWRT_REPO"
+          git fetch --depth 1 origin "$OPENWRT_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$OPENWRT_COMMIT"
+          grep -Fq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.7)' include/version.mk
+          grep -q '^KERNEL_PATCHVER:=6.12$' target/linux/ramips/Makefile
+      - name: Install feeds
+        working-directory: openwrt
+        run: |
+          awk '$1 == "src-git" && ($2 == "packages" || $2 == "luci" || $2 == "routing")' feeds.conf.default > feeds.conf
+          test "$(wc -l < feeds.conf)" -eq 3
+          ./scripts/feeds update packages luci routing
+          test -f feeds/routing/mesh11sd/Makefile
+          ./scripts/feeds install luci luci-ssl luci-app-attendedsysupgrade luci-app-samba4 luci-app-p910nd luci-app-commands mesh11sd ntfs-3g exfatprogs btrfs-progs usbutils dosfstools
+      - name: Apply patch and validate MIR3 target wiring
+        run: |
+          cd openwrt
+          git apply --check "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          git apply "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          test -f target/linux/ramips/mt7620_nand/target.mk
+          test -f target/linux/ramips/mt7620_nand/config-6.12
+          test -f target/linux/ramips/image/mt7620_nand.mk
+          test -f target/linux/ramips/dts/mt7620a_xiaomi_miwifi-r3.dts
+          grep -Fq 'include $(SUBTARGET).mk' target/linux/ramips/image/Makefile
+          grep -Fq 'TARGET_DEVICES += xiaomi_miwifi-r3' target/linux/ramips/image/mt7620_nand.mk
+          grep -Fq 'define Device/xiaomi_miwifi-r3' target/linux/ramips/image/mt7620_nand.mk
+          for image in kernel1.bin rootfs0.bin factory.bin breed-factory.bin sysupgrade.bin; do grep -Fq "IMAGE/$image" target/linux/ramips/image/mt7620_nand.mk; done
+          grep -Fq 'xiaomi_miwifi_r3_do_upgrade' target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh
+          grep -Fq 'nand_do_platform_check "xiaomi,miwifi-r3"' target/linux/ramips/mt7620_nand/base-files/lib/upgrade/platform.sh
+          for symbol in CONFIG_MTD_NAND_MT7620 CONFIG_MTD_UBI CONFIG_UBIFS_FS; do grep -Fq "$symbol=y" target/linux/ramips/mt7620_nand/config-6.12; done
+          for part in Bootloader factory kernel_stock kernel ubi; do grep -Fq "label = \"$part\"" target/linux/ramips/dts/mt7620a_xiaomi_miwifi-r3.dts; done
+      - name: Check partition arithmetic
+        working-directory: openwrt
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          dts = pathlib.Path("target/linux/ramips/dts/mt7620a_xiaomi_miwifi-r3.dts").read_text()
+          expected = {"Bootloader":(0,0x40000),"Config":(0x40000,0x40000),"Bdata":(0x80000,0x40000),"factory":(0xc0000,0x40000),"crash":(0x100000,0x40000),"crash_syslog":(0x140000,0x40000),"reserved0":(0x180000,0x80000),"kernel_stock":(0x200000,0x400000),"kernel":(0x600000,0x400000),"ubi":(0xa00000,0x7600000)}
+          found = {}
+          for block in re.findall(r'partition@[^{}]+\{([^{}]*)\}', dts, re.S):
+              label = re.search(r'label\s*=\s*"([^"]+)"', block)
+              reg = re.search(r'reg\s*=\s*<\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s*>', block)
+              if label and reg: found[label.group(1)] = (int(reg.group(1),16), int(reg.group(2),16))
+          assert found == expected, f"DTS partition map differs: {found}"
+          spans = sorted((a,a+s,n) for n,(a,s) in found.items())
+          for x,y in zip(spans,spans[1:]): assert x[1] == y[0], f"gap/overlap {x} {y}"
+          assert spans[-1][1] == 0x8000000
+          print("PASS: exact expected partition map; contiguous; 128 MiB total.")
+          print("REVIEW: image IMAGE_SIZE value must be compared with actual built image/UBI sizes.")
+          PY
+      - name: Resolve requested package config without compiling
+        working-directory: openwrt
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7620_nand=y
+          CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_wpad-mbedtls=y
+          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+          CONFIG_PACKAGE_mesh11sd=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-ssl=y
+          CONFIG_PACKAGE_luci-app-attendedsysupgrade=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_PACKAGE_luci-app-samba4=y
+          CONFIG_PACKAGE_luci-i18n-samba4-zh-cn=y
+          CONFIG_PACKAGE_luci-app-p910nd=y
+          CONFIG_PACKAGE_luci-i18n-p910nd-zh-cn=y
+          CONFIG_PACKAGE_luci-app-commands=y
+          CONFIG_PACKAGE_luci-i18n-commands-zh-cn=y
+          CONFIG_PACKAGE_kmod-usb-storage=y
+          CONFIG_PACKAGE_kmod-usb-storage-uas=y
+          CONFIG_PACKAGE_kmod-usb-storage-extras=y
+          CONFIG_PACKAGE_kmod-usb-printer=y
+          CONFIG_PACKAGE_kmod-fs-btrfs=y
+          CONFIG_PACKAGE_kmod-fs-exfat=y
+          CONFIG_PACKAGE_kmod-fs-ext4=y
+          CONFIG_PACKAGE_kmod-fs-f2fs=y
+          CONFIG_PACKAGE_kmod-fs-vfat=y
+          CONFIG_PACKAGE_ntfs-3g=y
+          CONFIG_PACKAGE_exfat-mkfs=y
+          CONFIG_PACKAGE_exfat-fsck=y
+          CONFIG_PACKAGE_dosfstools=y
+          CONFIG_PACKAGE_btrfs-progs=y
+          CONFIG_PACKAGE_usbutils=y
+          CONFIG_PACKAGE_kmod-usb-net-rndis=y
+          CONFIG_PACKAGE_blockd=y
+          CONFIG_PACKAGE_block-mount=y
+          CONFIG_PACKAGE_cfdisk=y
+          CONFIG_PACKAGE_e2fsprogs=y
+          CONFIG_PACKAGE_f2fsck=y
+          CONFIG_PACKAGE_mkf2fs=y
+          CONFIG_PACKAGE_kmod-tcp-bbr=y
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_dropbear=y
+          CONFIG_PACKAGE_firewall4=y
+          CONFIG_PACKAGE_mtd=y
+          CONFIG_PACKAGE_uboot-envtools=y
+          CONFIG_PACKAGE_ppp=y
+          CONFIG_PACKAGE_ppp-mod-pppoe=y
+          CONFIG_PACKAGE_kmod-rt2800-soc=y
+          CONFIG_PACKAGE_kmod-mt76x2=y
+          EOF
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          cp .config .config.requested
+          set -o pipefail
+          make defconfig 2>&1 | tee "$GITHUB_WORKSPACE/preflight-defconfig.log"
+          ! grep -q 'recursive dependency detected' "$GITHUB_WORKSPACE/preflight-defconfig.log"
+          while IFS= read -r package; do
+            grep -Fxq "CONFIG_PACKAGE_$package=y" .config || { echo "::error::Package dropped: $package"; exit 1; }
+          done < <(sed -n 's/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' .config.requested)
+          grep -Fxq 'CONFIG_PACKAGE_wpad-mbedtls=y' .config
+          ! grep -Fxq 'CONFIG_PACKAGE_wpad-basic-mbedtls=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_mesh11sd=y' .config
+          grep -Fxq 'Package: mesh11sd' tmp/.packageinfo
+          grep -Fxq 'CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config
+          cp .config "$GITHUB_WORKSPACE/resolved.config"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/resolved-kernel.config"
+          echo "OpenWrt commit: $(git rev-parse HEAD)" > "$GITHUB_WORKSPACE/preflight-summary.txt"
+          echo "Selected packages: $(grep -c '^CONFIG_PACKAGE_.*=y$' .config)" >> "$GITHUB_WORKSPACE/preflight-summary.txt"
+      - name: Upload preflight evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-25.12.7-preflight
+          path: |
+            preflight-defconfig.log
+            resolved.config
+            resolved-kernel.config
+            preflight-summary.txt
+          if-no-files-found: warn
+          retention-days: 21

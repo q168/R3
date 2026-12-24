@@ -84,7 +84,7 @@ jobs:
                   raise SystemExit("unbalanced DTS partition braces")
               block = dts[start:pos-1]
               label = re.search(r'label\s*=\s*"([^"]+)"', block)
-              reg = re.search(r'reg\s*=\s*<\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s*>, block)
+              reg = re.search(r'reg\s*=\s*<\s*(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)\s*>', block)
               if label and reg:
                   found[label.group(1)] = (int(reg.group(1),16), int(reg.group(2),16))
           assert found == expected, f"DTS partition map differs: {found}"

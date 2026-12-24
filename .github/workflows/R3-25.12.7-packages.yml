@@ -272,20 +272,39 @@ jobs:
           set -euo pipefail
           IMAGE_DIR="bin/targets/ramips/mt7620_nand"
           IMAGE="$(find "$IMAGE_DIR" -maxdepth 1 -type f -name '*-initramfs-kernel.bin' -print -quit)"
-          test -n "$IMAGE"
-          test -s "$IMAGE"
+          if [ -z "$IMAGE" ] || [ ! -s "$IMAGE" ]; then
+            echo "::error::MIR3 initramfs-kernel.bin was not found or is empty in $IMAGE_DIR"
+            find "$IMAGE_DIR" -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort || true
+            exit 1
+          fi
+          echo "Initramfs image: $IMAGE ($(stat -c %s "$IMAGE") bytes)"
           mkdir -p "$GITHUB_WORKSPACE/verification"
 
-          # Confirm the actual kernel build was configured with an embedded initramfs.
-          KERNEL_CONFIG="$(find build_dir -path '*/linux-mt7620_nand/linux-6.12*/.config' -print -quit)"
-          test -n "$KERNEL_CONFIG"
+          # OpenWrt's KERNEL_BUILD_DIR is linux-$(BOARD)_$(SUBTARGET), here
+          # linux-ramips_mt7620. The NAND device target does not rename this dir.
+          KERNEL_BUILD_DIR="$(find build_dir -type d -path '*/linux-ramips_mt7620/linux-6.12*' -print -quit)"
+          if [ -z "$KERNEL_BUILD_DIR" ]; then
+            echo "::error::MIR3 kernel build directory was not found; available kernel dirs:"
+            find build_dir -type d -path '*/linux-*/linux-*' -print | sort | tail -40 || true
+            exit 1
+          fi
+          KERNEL_CONFIG="$KERNEL_BUILD_DIR/.config"
+          if [ ! -s "$KERNEL_CONFIG" ]; then
+            echo "::error::Kernel config missing: $KERNEL_CONFIG"
+            exit 1
+          fi
+          echo "Kernel build directory: $KERNEL_BUILD_DIR"
           grep -Fxq 'CONFIG_BLK_DEV_INITRD=y' "$KERNEL_CONFIG"
           grep -Eq '^CONFIG_INITRAMFS_SOURCE="[^"]+"' "$KERNEL_CONFIG"
 
           # The kernel build's generated newc archive is the payload embedded in vmlinux.
-          INITRAMFS_CPIO="$(find build_dir -path '*/linux-mt7620_nand/linux-6.12*/usr/initramfs_data.cpio' -type f -print -quit)"
-          test -n "$INITRAMFS_CPIO"
-          test -s "$INITRAMFS_CPIO"
+          INITRAMFS_CPIO="$KERNEL_BUILD_DIR/usr/initramfs_data.cpio"
+          if [ ! -s "$INITRAMFS_CPIO" ]; then
+            echo "::error::Generated initramfs CPIO missing or empty: $INITRAMFS_CPIO"
+            find "$KERNEL_BUILD_DIR/usr" -maxdepth 1 -type f -name '*initramfs*' -printf '%f %s bytes\\n' 2>/dev/null | sort || true
+            exit 1
+          fi
+          echo "Generated initramfs CPIO: $INITRAMFS_CPIO ($(stat -c %s "$INITRAMFS_CPIO") bytes)"
 
           python3 - "$IMAGE" "$INITRAMFS_CPIO" "$KERNEL_CONFIG" <<'PY'
           import hashlib

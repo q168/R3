@@ -63,6 +63,8 @@ jobs:
           for symbol in CONFIG_MTD_NAND_MT7620 CONFIG_MTD_UBI CONFIG_UBIFS_FS; do grep -Fq "$symbol=y" target/linux/ramips/mt7620_nand/config-6.12; done
           for part in Bootloader factory kernel_stock kernel ubi; do grep -Fq "label = \"$part\"" target/linux/ramips/dts/mt7620a_xiaomi_miwifi-r3.dts; done
       - name: Check partition arithmetic
+        id: partition_check
+        continue-on-error: true
         working-directory: openwrt
         run: |
           python3 - <<'PY'
@@ -93,6 +95,7 @@ jobs:
           print("REVIEW: image IMAGE_SIZE value must be compared with actual built image/UBI sizes.")
           PY
       - name: Resolve requested package config without compiling
+        id: config_check
         working-directory: openwrt
         run: |
           cat > .config <<'EOF'
@@ -188,6 +191,23 @@ jobs:
           cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/resolved-kernel.config"
           echo "OpenWrt commit: $(git rev-parse HEAD)" > "$GITHUB_WORKSPACE/preflight-summary.txt"
           echo "Selected packages: $(grep -c '^CONFIG_PACKAGE_.*=y$' .config)" >> "$GITHUB_WORKSPACE/preflight-summary.txt"
+      - name: Finalize preflight gate
+        if: always()
+        run: |
+          failed=0
+          if [ "${{ steps.partition_check.outcome }}" != "success" ]; then
+            echo "::error::DTS partition arithmetic check failed"
+            failed=1
+          fi
+          if [ "${{ steps.config_check.outcome }}" != "success" ]; then
+            echo "::error::Package/config resolution check failed"
+            failed=1
+          fi
+          if [ "$failed" -ne 0 ]; then
+            echo "Preflight failed; inspect each independent check above."
+            exit 1
+          fi
+          echo "All preflight checks passed."
       - name: Upload preflight evidence
         if: always()
         uses: actions/upload-artifact@v4

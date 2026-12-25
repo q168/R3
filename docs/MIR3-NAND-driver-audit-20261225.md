@@ -53,3 +53,22 @@ No driver source has been modified by this audit document.
 ## Revised implementation order
 
 A safe implementation should first repair API/input validation and status propagation (OOB bounds, read/write/erase error classification), then the marker/BBT state machine, then page-program recovery. Do not implement physical bad-block marking until the exact marker-page policy and NFC program semantics are proven for the detected NAND device. The existing workflow's package build is not a substitute for driver runtime tests.
+
+
+## First conservative driver-fix pass (2026-12-25)
+
+Committed on the isolated hardening branch; not yet compiled or run on hardware:
+
+- Corrected-read status now returns `-EUCLEAN`, not positive `1`.
+- Unknown eraseblocks are scanned at the first, second and last page. The address is aligned to the containing eraseblock before scanning.
+- A marker-read/controller error is returned as an I/O error and is not cached as `BBT_TAG_BAD`.
+- Explicit `block_markbad` now writes the bad-block marker as a one-byte OOB program on the first two pages, reads it back, and only then caches the block as BAD.
+- Page-program verification failure no longer triggers a second full-page program or copies 16 bytes of unrelated OOB data into the block's first page.
+- Removed the three unconditional RAM-BBT BAD updates on generic read, write and erase failures. Those paths do not have enough evidence to distinguish media failure from controller, ECC, write-protect or transient errors. Explicit marker handling is now the only path that sets the RAM BBT BAD tag.
+
+Important remaining limitations before this can be called safe:
+- The OOB public-operation bounds/BUG_ON paths and AUTO_OOB length accounting still need repair.
+- OOB-only writes still contain unchecked helper results and the unexplained 8-byte special case.
+- ECC readback failure classification and ECC statistics semantics need further review.
+- The physical marker policy must be validated against the exact NAND revision/boot ROM expectations; this change is based on the S34ML01G1 data sheet and must still be tested on the actual router.
+- Patch application, compile, six-image build and device read/write/erase tests have not yet been run for this revision.

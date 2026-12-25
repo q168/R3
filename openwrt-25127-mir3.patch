@@ -1244,7 +1244,20 @@ new file mode 100644
 +	// OOB transfers are intentionally restricted to one page per command.
 +
 +#if defined (WORKAROUND_RX_BUF_OV)
-+	BUG_ON (len > 60); 	//problem of rx-buffer overrun
++	if (len > 60) {
++		int done = 0;
++
++		while (done < len) {
++			int chunk = min(60, len - done);
++
++			status = nfc_read_oob(ra, page, offs + done,
++					      buf + done, chunk, flags);
++			if (status)
++				return status;
++			done += chunk;
++		}
++		return 0;
++	}
 +#endif
 +	if (page < 0 || offs >= (1U << ra->oob_shift) || len <= 0 ||
 +	    len > (1U << ra->oob_shift) - offs)

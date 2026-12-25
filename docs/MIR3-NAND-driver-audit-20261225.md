@@ -72,3 +72,16 @@ Important remaining limitations before this can be called safe:
 - ECC readback failure classification and ECC statistics semantics need further review.
 - The physical marker policy must be validated against the exact NAND revision/boot ROM expectations; this change is based on the S34ML01G1 data sheet and must still be tested on the actual router.
 - Patch application, compile, six-image build and device read/write/erase tests have not yet been run for this revision.
+
+
+### OOB path hardening added in the same fix series
+
+- Replaced the multi-page AUTO_OOB write-buffer loop with a one-page bounded mapper. The old loop advanced the OOB pointer beyond the single-page buffer allocation.
+- Removed the unexplained `ooblen == 8` skip-write branch.
+- OOB-only writes now process one NAND page at a time, preserve existing OOB bytes, reject attempts to overwrite the bad-block marker, program the OOB area, read it back, and only then increment `oobretlen`.
+- Combined data/OOB writes are limited to full data pages, preserve the existing OOB contents before overlaying the requested fields, and update `oobretlen` only after the page program succeeds.
+- OOB read/write wrappers validate buffers, offsets, and the number of pages against the MTD device size. The write wrapper now uses `FL_WRITING` rather than the previous `FL_READING` state.
+- Multi-page OOB reads now apply `ooboffs` only to the first page.
+- NFC OOB transfers reject invalid page/offset/length inputs with `-EINVAL` instead of `BUG_ON`.
+
+These are source-level changes only. They have not yet passed the pinned-source patch-application workflow, a kernel compile, or hardware tests.

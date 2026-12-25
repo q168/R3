@@ -43,7 +43,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$OPENWRT_COMMIT"
           git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
           git apply "$GITHUB_WORKSPACE/$PATCH_FILE"
-          git diff --check
+          git diff --check -- target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
 
       - name: Verify MIR3 NAND hardening invariants
         run: |

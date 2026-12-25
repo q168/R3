@@ -1242,6 +1242,9 @@ new file mode 100644
 +	int status;
 +
 +	// OOB transfers are intentionally restricted to one page per command.
++	if (page < 0 || offs >= (1U << ra->oob_shift) || len <= 0 ||
++	    len > (1U << ra->oob_shift) - offs)
++		return -EINVAL;
 +
 +#if defined (WORKAROUND_RX_BUF_OV)
 +	if (len > 60) {
@@ -1259,9 +1262,6 @@ new file mode 100644
 +		return 0;
 +	}
 +#endif
-+	if (page < 0 || offs >= (1U << ra->oob_shift) || len <= 0 ||
-+	    len > (1U << ra->oob_shift) - offs)
-+		return -EINVAL;
 +
 +	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
 +	use_gdma = 0;

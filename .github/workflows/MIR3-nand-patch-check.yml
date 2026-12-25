@@ -88,6 +88,23 @@ jobs:
           assert "BUG_ON" not in s[nfc_read:nfc_end]
           assert "if (len > 60)" in s[nfc_read:nfc_write]
 
+          read_helper_start = s.index("static int nand_read_oob_buf(")
+          read_helper_end = s.index("static int nand_do_write_ops(", read_helper_start)
+          read_helper = s[read_helper_start:read_helper_end]
+          assert "requested = min(size, ra->oob->oobavail - ooboffs)" in read_helper
+          assert "return retsize == requested ? retsize : -EINVAL;" in read_helper
+
+          read_wrapper_start = s.index("ramtd_nand_readoob(")
+          write_wrapper_start = s.index("ramtd_nand_writeoob(", read_wrapper_start)
+          write_wrapper_end = s.index("ramtd_nand_block_isbad(", write_wrapper_start)
+          wrappers = s[read_wrapper_start:write_wrapper_end]
+          assert "ops->mode != MTD_OPS_AUTO_OOB" in wrappers
+          assert "ops->ooboffs < 0" in wrappers
+          assert "nand_get_device(ra, FL_WRITING)" in wrappers
+          assert "instr->len > mtd->size - instr->addr" in s
+          assert "!retlen" in s[s.index("ramtd_nand_read("):s.index("ramtd_nand_readoob(")]
+          assert "!retlen" in s[s.index("ramtd_nand_write("):s.index("ramtd_nand_read(")]
+
           page_write = s.index("int nfc_write_page(")
           page_write_end = s.index("/*************************************************************", page_write)
           assert "memcmp(buf, ra->readback_buffers, size)" in s[page_write:page_write_end]

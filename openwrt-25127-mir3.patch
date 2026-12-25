@@ -1543,7 +1543,7 @@ new file mode 100644
 +	return 0;
 +
 +bad_block:
-+	return -1;
++	return ret ? ret : -EBADMSG;
 +}
 +
 +#else
@@ -1776,11 +1776,6 @@ new file mode 100644
 +			if (!status && memcmp(buf, ra->readback_buffers, size))
 +				status = -EIO;
 +		}
-+
-+#ifdef RANDOM_GEN_BAD_BLOCK
-+		if (((random32() & 0x1ff) == 0x0) && (page >= 0x100))
-+			status = -1;
-+#endif
 +
 +		if (status != 0) {
 +			printk("%s: page program verification failed: %d\n",

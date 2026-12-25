@@ -44,7 +44,7 @@ jobs:
           s = Path("openwrt/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c").read_text()
 
           read_start = s.index("static int nand_do_read_ops(")
-          read_end = s.index("static int\\nramtd_nand_erase", read_start)
+          read_end = s.index("static int\nramtd_nand_erase", read_start)
           read_ops = s[read_start:read_end]
           assert "return -EUCLEAN;" in read_ops
           assert "return 1;" not in read_ops

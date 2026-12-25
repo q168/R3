@@ -2338,6 +2338,7 @@ new file mode 100644
 +	uint32_t datalen = ops->len;
 +	uint32_t ooblen = ops->ooblen;
 +	uint8_t *oob = ops->oobbuf;
++	int ooboffs = ops->ooboffs;
 +	uint8_t *data = ops->datbuf;
 +	int pagesize = (1<<ra->page_shift);
 +	int pagemask = (pagesize -1);
@@ -2394,7 +2395,7 @@ new file mode 100644
 +
 +		// oob read
 +		if (oob && ooblen > 0) {
-+			len = nand_read_oob_buf(ra, oob, ooblen, ops->mode, ops->ooboffs);
++			len = nand_read_oob_buf(ra, oob, ooblen, ops->mode, ooboffs);
 +			if (len <= 0) {
 +				printk("nand_read_oob_buf: fail return %x \n", len);
 +				return -EINVAL;
@@ -2403,6 +2404,7 @@ new file mode 100644
 +			oob += len;
 +			ops->oobretlen += len;
 +			ooblen -= len;
++			ooboffs = 0;
 +		}
 +
 +		// data read

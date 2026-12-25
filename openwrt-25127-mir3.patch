@@ -2435,7 +2435,7 @@ new file mode 100644
 +		/* max bitflips per ECC step: SW Hamming corrects at most 1, and a
 +		 * corrected step is at its limit -> mtd core returns -EUCLEAN and
 +		 * UBI scrubs the PEB */
-+		return 1;
++		return -EUCLEAN;
 +	return 0;
 +}
 +

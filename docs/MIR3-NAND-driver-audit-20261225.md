@@ -38,3 +38,18 @@
 5. Treat hardware NAND read/write/erase and boot tests as a separate gate; a successful build is not hardware proof.
 
 No driver source has been modified by this audit document.
+
+
+## Additional call-chain findings (verified against the exact patch)
+
+9. `nand_block_checkbad()` treats any `nfc_read_oob()` failure as a bad-block marker and caches `BBT_TAG_BAD`. A controller timeout or transient read failure can therefore poison the RAM BBT. It must propagate an I/O error distinctly from a confirmed marker.
+10. `nand_block_markbad()` sets the RAM BBT to BAD even when reading the marker page failed and no physical marker could be written. It returns the read error, but the in-memory state is still changed; after reboot that state disappears.
+11. The OOB-only write path is more severely incomplete than a missing return check: it invokes `nfc_read_oob()` and `nfc_write_oob()` without checking either result, ignores `nand_write_oob_buf()`'s return value, and sets `ops->oobretlen = ooblen` regardless. It also has a special `ooblen == 8` path that skips the program operation but still reports success/length. This requires redesign and explicit validation of the intended 8-byte special case.
+12. `nfc_read_oob()` and `nfc_write_oob()` use `BUG_ON` for caller-supplied offset/length crossing page or block boundaries. MTD requests are external inputs and must be rejected with an error, not crash the kernel.
+13. In `nand_write_oob_buf()` and `nand_read_oob_buf()`, the AUTO_OOB loops need careful bounds review: the write helper advances `buf` by one OOB page after processing free regions, while the caller's requested length may span pages. The callers currently do not robustly validate all offsets/lengths against available OOB space and operation boundaries.
+14. In `nand_do_read_ops()`, after the second read failure the code marks the block BAD before classifying the error; this includes `-EBADMSG` and other controller/read errors. It then deliberately continues copying data for ECC errors. The final positive return value `1` is not the Linux MTD corrected-bitflip status; it must be `-EUCLEAN`.
+15. In `_nand_erase_nand()`, the write-protect and already-bad-block branches converge on `erase_exit`, where the same RAM-BBT BAD update is performed as for a real erase failure. In addition, the update uses `addr` after the loop/failed operation, so its target must be audited against `instr->fail_addr` and the exact failed eraseblock before any replacement is designed.
+
+## Revised implementation order
+
+A safe implementation should first repair API/input validation and status propagation (OOB bounds, read/write/erase error classification), then the marker/BBT state machine, then page-program recovery. Do not implement physical bad-block marking until the exact marker-page policy and NFC program semantics are proven for the detected NAND device. The existing workflow's package build is not a substitute for driver runtime tests.

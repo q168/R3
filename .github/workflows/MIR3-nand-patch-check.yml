@@ -1,0 +1,55 @@
+name: MIR3 NAND patch applicability check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OPENWRT_REPO: https://github.com/openwrt/openwrt
+  OPENWRT_COMMIT: 9b2171e9c4934faed2e074f9075c26686b55b505
+
+jobs:
+  patch-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout MIR3 branch
+        uses: actions/checkout@v4
+
+      - name: Install minimal tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3
+
+      - name: Fetch exact OpenWrt source
+        run: |
+          git init openwrt
+          cd openwrt
+          git remote add origin "$OPENWRT_REPO"
+          git fetch --depth 1 origin "$OPENWRT_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$OPENWRT_COMMIT"
+
+      - name: Check and apply MIR3 patch
+        run: |
+          git -C openwrt apply --check "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          git -C openwrt apply "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          git -C openwrt diff --check
+
+      - name: Verify corrected-ECC MTD status contract
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("openwrt/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c")
+          s = p.read_text()
+          start = s.index("static int nand_do_read_ops(")
+          end = s.index("\nstatic int\nramtd_nand_erase", start)
+          fn = s[start:end]
+          assert "if (ecc_status == -EUCLEAN || ranfc_ecc_corrected)" in fn
+          assert "return -EUCLEAN;" in fn, "corrected reads must use the MTD -EUCLEAN status"
+          assert "return 1;" not in fn, "positive status is not the Linux MTD bitflip contract"
+          print("PASS: MIR3 patch applies to the pinned OpenWrt commit")
+          print("PASS: corrected ECC reads return -EUCLEAN")
+          PY

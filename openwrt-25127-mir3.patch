@@ -2986,7 +2986,7 @@ diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h b/target/l
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,238 @@
 +#ifndef RT2880_NAND_H
 +#define RT2880_NAND_H
 +

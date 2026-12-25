@@ -677,7 +677,7 @@ diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c b/target/l
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2307 @@
+@@ -0,0 +1,2309 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG
@@ -697,7 +697,7 @@ new file mode 100644
 +#include <linux/platform_device.h>
 +
 +#include "ralink_nand.h"
-
++
 +#define LARGE_MTD_BOOT_PART_SIZE       (CFG_BLOCKSIZE<<2)
 +#define LARGE_MTD_CONFIG_PART_SIZE     (CFG_BLOCKSIZE<<2)
 +#define LARGE_MTD_FACTORY_PART_SIZE    (CFG_BLOCKSIZE<<1)
@@ -2081,7 +2081,7 @@ new file mode 100644
 +
 +	ret = ((state == MTD_ERASE_DONE) ? 0 : -EIO);
 +
-
++
 +	/* Return more or less happy */
 +	return ret;
 +}
@@ -2991,7 +2991,7 @@ diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h b/target/l
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,239 @@
 +#ifndef RT2880_NAND_H
 +#define RT2880_NAND_H
 +
@@ -3012,7 +3012,7 @@ new file mode 100644
 +#define RALINK_NAND_CTRL_BASE		0xB0000810
 +#define CONFIG_RALINK_MT7620
 +
-
++
 +#define ra_inl(addr)  (*(volatile unsigned int *)(addr))
 +#define ra_outl(addr, value)  (*(volatile unsigned int *)(addr) = (value))
 +#define ra_aor(addr, a_mask, o_value)  ra_outl(addr, (ra_inl(addr) & (a_mask)) | (o_value))

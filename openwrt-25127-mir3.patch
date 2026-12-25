@@ -2198,7 +2198,7 @@ new file mode 100644
 +static int nand_do_write_ops(struct ra_nand_chip *ra, loff_t to,
 +                             struct mtd_oob_ops *ops)
 +{
-+	int page, i = 0;
++	int page;
 +	uint32_t datalen = ops->len;
 +	uint32_t ooblen = ops->ooblen;
 +	uint8_t *oob = ops->oobbuf;
@@ -2351,7 +2351,7 @@ new file mode 100644
 +static int nand_do_read_ops(struct ra_nand_chip *ra, loff_t from,
 +                            struct mtd_oob_ops *ops)
 +{
-+	int page;
++	int page, i = 0;
 +	int ecc_status = 0;
 +	uint32_t datalen = ops->len;
 +	uint32_t ooblen = ops->ooblen;

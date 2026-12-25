@@ -1,0 +1,100 @@
+name: MIR3 NAND patch applicability gate
+
+on:
+  push:
+    branches:
+      - mir3/25.12.7-nand-hardening-20261225-v2
+    paths:
+      - "openwrt-25127-mir3.patch"
+      - ".github/workflows/MIR3-nand-patch-check.yml"
+  pull_request:
+    branches:
+      - mir3/openwrt-25.12.7
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout the triggering MIR3 branch
+        uses: actions/checkout@v4
+
+      - name: Install minimal tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3
+
+      - name: Fetch exact OpenWrt source and apply patch
+        run: |
+          git init openwrt
+          cd openwrt
+          git remote add origin https://github.com/openwrt/openwrt
+          git fetch --depth 1 origin 9b2171e9c4934faed2e074f9075c26686b55b505
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "9b2171e9c4934faed2e074f9075c26686b55b505"
+          git apply --check "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          git apply "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
+          git diff --check
+
+      - name: Verify MIR3 NAND hardening invariants
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path("openwrt/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c").read_text()
+
+          read_start = s.index("static int nand_do_read_ops(")
+          read_end = s.index("static int\nramtd_nand_erase", read_start)
+          read_ops = s[read_start:read_end]
+          assert "return -EUCLEAN;" in read_ops
+          assert "return 1;" not in read_ops
+          assert "ooboffs = 0;" in read_ops
+          assert "ecc_stats.failed += ecc_failed" in read_ops
+
+          scan_start = s.index("static int nand_block_checkbad(")
+          scan_end = s.index("static int nand_block_markbad(", scan_start)
+          scan = s[scan_start:scan_end]
+          assert "marker_pages[0] = first_page" in scan
+          assert "marker_pages[1] = first_page + 1" in scan
+          assert "marker_pages[2] = first_page + pages_per_block - 1" in scan
+          assert "return ret;" in scan
+
+          mark_end = s.index("#if defined (WORKAROUND_RX_BUF_OV)", scan_end)
+          mark = s[scan_end:mark_end]
+          assert "nfc_write_oob" in mark and "marker != bad_marker" in mark
+          assert "nfc_write_page" not in mark
+
+          write_start = s.index("static int nand_do_write_ops(")
+          write_end = s.index("static int nand_do_read_ops(", write_start)
+          write_ops = s[write_start:write_end]
+          helper_name = s.index("nand_write_oob_buf(struct")
+          helper_start = s.rfind("static int", 0, helper_name)
+          helper_end = s.index("static int nand_read_oob_buf(", helper_start)
+          write_helper = s[helper_start:helper_end]
+          assert "buf += oobsize" not in write_helper
+          assert "ooblen != 8" not in write_ops
+          assert "ra->readback_buffers" in write_ops and "memcmp(" in write_ops
+          assert "ops->oobretlen += oob_write_len" in write_ops
+          assert "ooboffs = 0;" in write_ops
+          assert s.count("ra_nand_bbt_set(ra, block, BBT_TAG_BAD)") == 1
+          assert "ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD)" not in s
+
+          nfc_read = s.index("static int nfc_read_oob(")
+          nfc_write = s.index("static int nfc_write_oob(", nfc_read)
+          nfc_end = s.index("int nfc_read_page(", nfc_write)
+          assert "BUG_ON" not in s[nfc_read:nfc_end]
+          assert "if (len > 60)" in s[nfc_read:nfc_write]
+
+          page_write = s.index("int nfc_write_page(")
+          page_write_end = s.index("/*************************************************************", page_write)
+          assert "memcmp(buf, ra->readback_buffers, size)" in s[page_write:page_write_end]
+          assert "RANDOM_GEN_BAD_BLOCK" not in s
+          print("PASS: exact pinned OpenWrt source accepts the MIR3 patch")
+          print("PASS: MTD ECC status/statistics and OOB pagination")
+          print("PASS: first/second/last bad-block scan and verified OOB marker")
+          print("PASS: no false RAM-BBT BAD tagging on generic I/O failures")
+          print("PASS: raw page verification and bounded OOB access")
+          PY

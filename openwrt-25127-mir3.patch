@@ -2072,66 +2072,56 @@ new file mode 100644
 +
 +	ret = ((state == MTD_ERASE_DONE) ? 0 : -EIO);
 +
-+	if (ret) {
-+	}
-+
+
 +	/* Return more or less happy */
 +	return ret;
 +}
 +
 +static int
-+nand_write_oob_buf(struct ra_nand_chip *ra, uint8_t *buf, uint8_t *oob, size_t size,
-+                   int mode, int ooboffs)
++nand_write_oob_buf(struct ra_nand_chip *ra, uint8_t *buf, uint8_t *oob,
++                   size_t size, int mode, int ooboffs)
 +{
-+	size_t oobsize = 1<<ra->oob_shift;
++	size_t oobsize = 1 << ra->oob_shift;
 +	struct ra_nand_oobfree *free;
++	size_t requested = size;
 +	uint32_t woffs = ooboffs;
 +	int retsize = 0;
 +
-+	ra_dbg("%s: size:%x, mode:%x, offs:%x  \n", __func__, size, mode, ooboffs);
++	if (!buf || (!oob && size))
++		return -EINVAL;
 +
-+	switch(mode) {
++	switch (mode) {
 +	case MTD_OPS_PLACE_OOB:
 +	case MTD_OPS_RAW:
 +		if (ooboffs > oobsize)
-+			return -1;
-+
-+		size = min(size, oobsize - ooboffs);
++			return -EINVAL;
++		size = min_t(size_t, size, oobsize - ooboffs);
 +		memcpy(buf + ooboffs, oob, size);
-+		retsize = size;
-+		break;
++		return size;
 +
 +	case MTD_OPS_AUTO_OOB:
 +		if (ooboffs > ra->oob->oobavail)
-+			return -1;
++			return -EINVAL;
++		size = min_t(size_t, size, ra->oob->oobavail - ooboffs);
++		for (free = ra->oob->oobfree; free->length && size; free++) {
++			int bytes;
 +
-+		while (size) {
-+			for(free = ra->oob->oobfree; free->length && size; free++) {
-+				int wlen = free->length - woffs;
-+				int bytes = 0;
-+
-+				/* Write request not from offset 0 ? */
-+				if (wlen <= 0) {
-+					woffs = -wlen;
-+					continue;
-+				}
-+
-+				bytes = min_t(size_t, size, wlen);
-+				memcpy (buf + free->offset + woffs, oob, bytes);
-+				woffs = 0;
-+				oob += bytes;
-+				size -= bytes;
-+				retsize += bytes;
++			if (woffs >= free->length) {
++				woffs -= free->length;
++				continue;
 +			}
-+			buf += oobsize;
++			bytes = min_t(size_t, size, free->length - woffs);
++			memcpy(buf + free->offset + woffs, oob, bytes);
++			oob += bytes;
++			size -= bytes;
++			retsize += bytes;
++			woffs = 0;
 +		}
-+		break;
++		return (size == 0 && retsize == requested) ? retsize : -EINVAL;
 +
 +	default:
-+		BUG();
++		return -EINVAL;
 +	}
-+
-+	return retsize;
 +}
 +
 +static int nand_read_oob_buf(struct ra_nand_chip *ra, uint8_t *oob, size_t size,
@@ -2198,132 +2188,136 @@ new file mode 100644
 +static int nand_do_write_ops(struct ra_nand_chip *ra, loff_t to,
 +                             struct mtd_oob_ops *ops)
 +{
-+	int page;
++	int page, i = 0;
 +	uint32_t datalen = ops->len;
 +	uint32_t ooblen = ops->ooblen;
 +	uint8_t *oob = ops->oobbuf;
 +	uint8_t *data = ops->datbuf;
-+	int pagesize = (1<<ra->page_shift);
-+	int pagemask = (pagesize -1);
-+	int oobsize = 1<<ra->oob_shift;
++	int pagesize = 1 << ra->page_shift;
++	int pagemask = pagesize - 1;
++	int oobsize = 1 << ra->oob_shift;
++	int ooboffs = ops->ooboffs;
++	int oobavail = (ops->mode == MTD_OPS_AUTO_OOB) ?
++			ra->oob->oobavail : oobsize;
 +	loff_t addr = to;
-+	//int i = 0; //for ra_dbg only
-+
-+	ra_dbg("%s: to:%x, ops data:%p, oob:%p datalen:%x ooblen:%x, ooboffs:%x oobmode:%x \n",
-+	       __func__, (unsigned int)to, data, oob, datalen, ooblen, ops->ooboffs, ops->mode);
 +
 +	ops->retlen = 0;
 +	ops->oobretlen = 0;
-+
-+
-+	/* Invalidate the page cache, when we write to the cached page */
 +	ra->buffers_page = -1;
 +
-+
-+	if (data ==0)
++	if (!data)
 +		datalen = 0;
++	if (ooblen && !oob)
++		return -EINVAL;
++	if (!datalen && !ooblen)
++		return 0;
 +
-+	// oob sequential (burst) write
-+	if (datalen == 0 && ooblen) {
-+		int len = ((ooblen + ops->ooboffs) + (ra->oob->oobavail - 1)) / ra->oob->oobavail * oobsize;
++	/* Data and OOB supplied together must describe whole NAND pages. */
++	if (datalen && (!IS_ALIGNED(to, pagesize) ||
++			!IS_ALIGNED(datalen, pagesize)))
++		return -EINVAL;
++	if (ooblen && (ooboffs > oobavail || !oobavail))
++		return -EINVAL;
 +
-+		/* select chip, and check if it is write protected */
-+		if (nfc_enable_chip(ra, addr, 0))
-+			return -EIO;
++	/* OOB-only writes are processed one page at a time; never build a
++	 * multi-page OOB buffer in the single-page DMA allocation. */
++	if (!datalen && ooblen) {
++		if (!IS_ALIGNED(to, pagesize))
++			return -EINVAL;
++		while (ooblen) {
++			int chunk, ret, written;
 +
-+		/* Never let ordinary OOB writes erase a bad-block marker. */
-+		if (nand_block_checkbad(ra, addr))
-+			return -EIO;
++			page = (int)((addr & ((1ULL << ra->chip_shift) - 1)) >>
++				     ra->page_shift);
++			if (nfc_enable_chip(ra, addr, 0))
++				return -EIO;
++			ret = nand_block_checkbad(ra, addr);
++			if (ret)
++				return ret < 0 ? ret : -EIO;
 +
-+		//FIXME, need sanity check of block boundary
-+		page = (int)((to & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary
-+		memset(ra->buffers, 0x0ff, pagesize);
-+		//fixme, should we reserve the original content?
-+		if (ops->mode == MTD_OPS_AUTO_OOB) {
-+			nfc_read_oob(ra, page, 0, ra->buffers, len, FLAG_NONE);
-+		}
-+		//prepare buffers
-+		if (ooblen != 8)
-+		{
-+			nand_write_oob_buf(ra, ra->buffers, oob, ooblen, ops->mode, ops->ooboffs);
-+			// write out buffer to chip
-+			nfc_write_oob(ra, page, 0, ra->buffers, len, FLAG_NONE);
-+		}
-+
-+		ops->oobretlen = ooblen;
-+		ooblen = 0;
-+	}
-+
-+	// data sequential (burst) write
-+	if (datalen && ooblen == 0) {
-+		// ranfc can not support write_data_burst, since hw-ecc and fifo constraints..
-+	}
-+
-+	// page write
-+	while(datalen || ooblen) {
-+		int len;
-+		int ret;
-+		int offs;
-+		int ecc_en = 0;
-+
-+		ra_dbg("%s (%d): addr:%x, ops data:%p, oob:%p datalen:%x ooblen:%x, ooboffs:%x \n",
-+		       __func__, i++, (unsigned int)addr, data, oob, datalen, ooblen, ops->ooboffs);
-+
-+		page = (int)((addr & ((1<<ra->chip_shift)-1)) >> ra->page_shift); //chip boundary
-+
-+		/* select chip, and check if it is write protected */
-+		if (nfc_enable_chip(ra, addr, 0))
-+			return -EIO;
-+
-+		/* Refuse writes to blocks already marked bad. */
-+		if (nand_block_checkbad(ra, addr)) {
-+			printk(KERN_WARNING "nand_write: attempt to write a bad block at 0x%08x\\n", (unsigned int)addr);
-+			return -EIO;
-+		}
-+
-+		// oob write
-+		if (ops->mode == MTD_OPS_AUTO_OOB) {
-+			//fixme, this path is not yet varified
-+			ret = nfc_read_oob(ra, page, 0, ra->buffers + pagesize, oobsize, FLAG_NONE);
++			ret = nfc_read_oob(ra, page, 0,
++					   ra->buffers + pagesize, oobsize, FLAG_NONE);
 +			if (ret)
 +				return ret;
++
++			chunk = min_t(uint32_t, ooblen, oobavail - ooboffs);
++			if (ops->mode != MTD_OPS_AUTO_OOB &&
++			    ooboffs <= ra->badblockpos &&
++			    ra->badblockpos < ooboffs + chunk)
++				return -EPERM;
++			written = nand_write_oob_buf(ra, ra->buffers + pagesize,
++						     oob, chunk, ops->mode, ooboffs);
++			if (written != chunk)
++				return written < 0 ? written : -EINVAL;
++
++			ret = nfc_write_oob(ra, page, 0,
++					    ra->buffers + pagesize, oobsize, FLAG_NONE);
++			if (ret)
++				return ret;
++			oob += written;
++			ooblen -= written;
++			ops->oobretlen += written;
++			ooboffs = 0;
++			addr += pagesize;
 +		}
-+		if (oob && ooblen > 0) {
-+			len = nand_write_oob_buf(ra, ra->buffers + pagesize, oob, ooblen, ops->mode, ops->ooboffs);
-+			if (len < 0)
-+				return -EINVAL;
-+
-+			oob += len;
-+			ops->oobretlen += len;
-+			ooblen -= len;
-+		}
-+
-+		// data write
-+		offs = addr & pagemask;
-+		len = min_t(size_t, datalen, pagesize - offs);
-+		if (data && len > 0) {
-+			memcpy(ra->buffers + offs, data, len);	// we can not sure ops->buf wether is DMA-able.
-+
-+			data += len;
-+			datalen -= len;
-+
-+			ecc_en = FLAG_ECC_EN;
-+		}
-+		ret = nfc_write_page(ra, ra->buffers, page, FLAG_VERIFY |
-+		                     ((ops->mode == MTD_OPS_RAW || ops->mode == MTD_OPS_PLACE_OOB) ? 0 : ecc_en ));
-+		if (ret) {
-+			return ret;
-+		}
-+
-+		if (data && len > 0)
-+			ops->retlen += len;
-+
-+		/* Successful I/O does not establish that the block marker is good. */
-+
-+		addr = (page+1) << ra->page_shift;
-+
++		return 0;
 +	}
-+	return 0;
++
++	/* A combined operation cannot request more OOB pages than data pages. */
++	if (ooblen > (uint64_t)(datalen / pagesize) * oobavail - ooboffs)
++		return -EINVAL;
++
++	while (datalen) {
++		int len, ret, ecc_en = FLAG_ECC_EN;
++		int offs;
++
++		page = (int)((addr & ((1ULL << ra->chip_shift) - 1)) >>
++			     ra->page_shift);
++		if (nfc_enable_chip(ra, addr, 0))
++			return -EIO;
++		ret = nand_block_checkbad(ra, addr);
++		if (ret)
++			return ret < 0 ? ret : -EIO;
++
++		/* Start with erased OOB; preserve existing bytes when caller
++		 * supplies only selected OOB fields. */
++		memset(ra->buffers + pagesize, 0xff, oobsize);
++		if (ooblen) {
++			ret = nfc_read_oob(ra, page, 0,
++					   ra->buffers + pagesize, oobsize, FLAG_NONE);
++			if (ret)
++				return ret;
++			len = min_t(uint32_t, ooblen, oobavail - ooboffs);
++			if (ops->mode != MTD_OPS_AUTO_OOB &&
++			    ooboffs <= ra->badblockpos &&
++			    ra->badblockpos < ooboffs + len)
++				return -EPERM;
++			ret = nand_write_oob_buf(ra, ra->buffers + pagesize,
++						 oob, len, ops->mode, ooboffs);
++			if (ret != len)
++				return ret < 0 ? ret : -EINVAL;
++			oob += len;
++			ooblen -= len;
++			ops->oobretlen += len;
++			ooboffs = 0;
++		}
++
++		offs = addr & pagemask;
++		len = pagesize;
++		memcpy(ra->buffers + offs, data, len);
++		data += len;
++		datalen -= len;
++
++		ret = nfc_write_page(ra, ra->buffers, page, FLAG_VERIFY |
++				     ((ops->mode == MTD_OPS_RAW ||
++				       ops->mode == MTD_OPS_PLACE_OOB) ? 0 : ecc_en));
++		if (ret)
++			return ret;
++		ops->retlen += len;
++		addr = (page + 1) << ra->page_shift;
++	}
++
++	return ooblen ? -EINVAL : 0;
 +}
 +
 +/**

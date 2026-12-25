@@ -1,6 +1,12 @@
 name: MIR3 NAND patch applicability check
 
 on:
+  push:
+    branches:
+      - mir3/25.12.7-nand-hardening-20261225
+    paths:
+      - "openwrt-25127-mir3.patch"
+      - ".github/workflows/MIR3-nand-patch-check.yml"
   workflow_dispatch:
 
 permissions:

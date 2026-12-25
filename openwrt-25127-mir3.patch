@@ -1241,15 +1241,14 @@ new file mode 100644
 +	int use_gdma;
 +	int status;
 +
-+	int pages_perblock = 1<<(ra->erase_shift - ra->page_shift);
-+	// constrain of nfc read function
++	// OOB transfers are intentionally restricted to one page per command.
 +
 +#if defined (WORKAROUND_RX_BUF_OV)
 +	BUG_ON (len > 60); 	//problem of rx-buffer overrun
 +#endif
-+	BUG_ON (offs >> ra->oob_shift); //page boundry
-+	BUG_ON ((unsigned int)(((offs + len) >> ra->oob_shift) + page) >
-+	        ((page + pages_perblock) & ~(pages_perblock-1))); //block boundry
++	if (page < 0 || offs >= (1U << ra->oob_shift) || len <= 0 ||
++	    len > (1U << ra->oob_shift) - offs)
++		return -EINVAL;
 +
 +	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
 +	use_gdma = 0;
@@ -1295,12 +1294,11 @@ new file mode 100644
 +	int use_gdma;
 +	int status;
 +
-+	int pages_perblock = 1<<(ra->erase_shift - ra->page_shift);
-+	// constrain of nfc read function
++	// OOB transfers are intentionally restricted to one page per command.
 +
-+	BUG_ON (offs >> ra->oob_shift); //page boundry
-+	BUG_ON ((unsigned int)(((offs + len) >> ra->oob_shift) + page) >
-+	        ((page + pages_perblock) & ~(pages_perblock-1))); //block boundry
++	if (page < 0 || offs >= (1U << ra->oob_shift) || len <= 0 ||
++	    len > (1U << ra->oob_shift) - offs)
++		return -EINVAL;
 +
 +	/* The NFC raw-data helpers currently transfer through the PIO FIFO. */
 +	use_gdma = 0;
@@ -2172,7 +2170,7 @@ new file mode 100644
 +		return retsize;
 +	}
 +	default:
-+		BUG();
++		return -EINVAL;
 +	}
 +
 +	return -1;
@@ -2395,7 +2393,7 @@ new file mode 100644
 +		// oob read
 +		if (oob && ooblen > 0) {
 +			len = nand_read_oob_buf(ra, oob, ooblen, ops->mode, ops->ooboffs);
-+			if (len < 0) {
++			if (len <= 0) {
 +				printk("nand_read_oob_buf: fail return %x \n", len);
 +				return -EINVAL;
 +			}

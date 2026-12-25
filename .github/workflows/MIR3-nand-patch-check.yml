@@ -56,6 +56,23 @@ jobs:
           assert "if (ecc_status == -EUCLEAN || ranfc_ecc_corrected)" in fn
           assert "return -EUCLEAN;" in fn, "corrected reads must use the MTD -EUCLEAN status"
           assert "return 1;" not in fn, "positive status is not the Linux MTD bitflip contract"
+          scan_start = s.index("static int nand_block_checkbad(")
+          scan_end = s.index("static int nand_block_markbad(", scan_start)
+          scan = s[scan_start:scan_end]
+          assert "marker_pages[0] = first_page" in scan
+          assert "marker_pages[1] = first_page + 1" in scan
+          assert "marker_pages[2] = first_page + pages_per_block - 1" in scan
+          assert "if (ret)" in scan and "return ret;" in scan
+          mark_start = scan_end
+          mark_end = s.index("#if defined (WORKAROUND_RX_BUF_OV)", mark_start)
+          mark = s[mark_start:mark_end]
+          assert "nfc_write_oob" in mark and "marker != bad_marker" in mark
+          assert "nfc_write_page" not in mark, "markbad must not reprogram a full data page"
+          assert s.count("ra_nand_bbt_set(ra, block, BBT_TAG_BAD)") == 1
+          assert "ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD)" not in s
           print("PASS: MIR3 patch applies to the pinned OpenWrt commit")
           print("PASS: corrected ECC reads return -EUCLEAN")
+          print("PASS: bad-block scan checks first, second and last page markers")
+          print("PASS: markbad uses verified OOB marker writes")
+          print("PASS: generic read/write/erase failures do not poison RAM BBT")
           PY

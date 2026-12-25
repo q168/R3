@@ -2093,14 +2093,15 @@ new file mode 100644
 +	switch (mode) {
 +	case MTD_OPS_PLACE_OOB:
 +	case MTD_OPS_RAW:
-+		if (ooboffs > oobsize)
++		if (ooboffs > oobsize || (size && ooboffs == oobsize))
 +			return -EINVAL;
 +		size = min_t(size_t, size, oobsize - ooboffs);
 +		memcpy(buf + ooboffs, oob, size);
 +		return size;
 +
 +	case MTD_OPS_AUTO_OOB:
-+		if (ooboffs > ra->oob->oobavail)
++		if (ooboffs > ra->oob->oobavail ||
++		    (size && ooboffs == ra->oob->oobavail))
 +			return -EINVAL;
 +		size = min_t(size_t, size, ra->oob->oobavail - ooboffs);
 +		for (free = ra->oob->oobfree; free->length && size; free++) {
@@ -2216,7 +2217,7 @@ new file mode 100644
 +	if (datalen && (!IS_ALIGNED(to, pagesize) ||
 +			!IS_ALIGNED(datalen, pagesize)))
 +		return -EINVAL;
-+	if (ooblen && (ooboffs > oobavail || !oobavail))
++	if (ooblen && (ooboffs >= oobavail || !oobavail))
 +		return -EINVAL;
 +
 +	/* OOB-only writes are processed one page at a time; never build a
@@ -2524,16 +2525,35 @@ new file mode 100644
 +                   struct mtd_oob_ops *ops)
 +{
 +	struct ra_nand_chip *ra = mtd->priv;
++	uint64_t oob_capacity, oob_pages = 0, data_pages = 0, pages;
 +	int ret;
 +
++	if (!ops || (ops->len && !ops->datbuf) ||
++	    (ops->ooblen && !ops->oobbuf) || from > mtd->size)
++		return -EINVAL;
++	if (ops->len > mtd->size - from)
++		return -EINVAL;
++	if (ops->ooblen) {
++		if (!IS_ALIGNED(from, mtd->writesize))
++			return -EINVAL;
++		oob_capacity = (ops->mode == MTD_OPS_AUTO_OOB) ?
++			ra->oob->oobavail : (1U << ra->oob_shift);
++		if (!oob_capacity || ops->ooboffs >= oob_capacity)
++			return -EINVAL;
++		oob_pages = DIV_ROUND_UP_ULL((uint64_t)ops->ooblen +
++					     ops->ooboffs, oob_capacity);
++	}
++	if (ops->len)
++		data_pages = DIV_ROUND_UP_ULL((from & (mtd->writesize - 1)) +
++					     (uint64_t)ops->len, mtd->writesize);
++	pages = max(oob_pages, data_pages);
++	if (from + pages * mtd->writesize > mtd->size)
++		return -EINVAL;
++
 +	ra_dbg("%s: \n", __func__);
-+
 +	nand_get_device(ra, FL_READING);
-+
 +	ret = nand_do_read_ops(ra, from, ops);
-+
 +	nand_release_device(ra);
-+
 +	return ret;
 +}
 +
@@ -2542,12 +2562,31 @@ new file mode 100644
 +                    struct mtd_oob_ops *ops)
 +{
 +	struct ra_nand_chip *ra = mtd->priv;
++	uint64_t oob_capacity, oob_pages = 0, data_pages = 0, pages;
 +	int ret;
 +
-+	nand_get_device(ra, FL_READING);
++	if (!ops || (ops->len && !ops->datbuf) ||
++	    (ops->ooblen && !ops->oobbuf) || to >= mtd->size)
++		return -EINVAL;
++	if (ops->len > mtd->size - to || !IS_ALIGNED(to, mtd->writesize))
++		return -EINVAL;
++	if (ops->ooblen) {
++		oob_capacity = (ops->mode == MTD_OPS_AUTO_OOB) ?
++			ra->oob->oobavail : (1U << ra->oob_shift);
++		if (!oob_capacity || ops->ooboffs >= oob_capacity)
++			return -EINVAL;
++		oob_pages = DIV_ROUND_UP_ULL((uint64_t)ops->ooblen +
++					     ops->ooboffs, oob_capacity);
++	}
++	if (ops->len)
++		data_pages = ops->len / mtd->writesize;
++	pages = max(oob_pages, data_pages);
++	if (to + pages * mtd->writesize > mtd->size)
++		return -EINVAL;
++
++	nand_get_device(ra, FL_WRITING);
 +	ret = nand_do_write_ops(ra, to, ops);
 +	nand_release_device(ra);
-+
 +	return ret;
 +}
 +
@@ -2557,7 +2596,7 @@ new file mode 100644
 +	struct ra_nand_chip *ra = mtd->priv;
 +	int ret;
 +
-+	if (offs > mtd->size)
++	if (offs >= mtd->size)
 +		return -EINVAL;
 +
 +	nand_get_device(ra, FL_READING);

@@ -70,9 +70,28 @@ jobs:
           assert "nfc_write_page" not in mark, "markbad must not reprogram a full data page"
           assert s.count("ra_nand_bbt_set(ra, block, BBT_TAG_BAD)") == 1
           assert "ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD)" not in s
+          write_start = s.index("static int nand_write_oob_buf(")
+          write_end = s.index("static int nand_read_oob_buf(", write_start)
+          write_helper = s[write_start:write_end]
+          assert "buf += oobsize" not in write_helper, "OOB mapper must stay within one page"
+          assert "return -EINVAL;" in write_helper
+          write_ops_start = s.index("static int nand_do_write_ops(")
+          write_ops_end = s.index("static int nand_do_read_ops(", write_ops_start)
+          write_ops = s[write_ops_start:write_ops_end]
+          assert "ooblen != 8" not in write_ops
+          assert "ra->readback_buffers" in write_ops and "memcmp(" in write_ops
+          assert "ops->oobretlen += oob_write_len" in write_ops
+          assert "ooboffs = 0;" in write_ops
+          assert "if (len <= 0)" in s[s.index("static int nand_do_read_ops("):]
+          assert "nand_get_device(ra, FL_WRITING)" in s[s.index("ramtd_nand_writeoob("):]
+          nfc_read_start = s.index("static int nfc_read_oob(")
+          nfc_write_start = s.index("static int nfc_write_oob(", nfc_read_start)
+          nfc_write_end = s.index("int nfc_read_page(", nfc_write_start)
+          assert "BUG_ON" not in s[nfc_read_start:nfc_write_end]
           print("PASS: MIR3 patch applies to the pinned OpenWrt commit")
           print("PASS: corrected ECC reads return -EUCLEAN")
           print("PASS: bad-block scan checks first, second and last page markers")
           print("PASS: markbad uses verified OOB marker writes")
           print("PASS: generic read/write/erase failures do not poison RAM BBT")
+          print("PASS: OOB operations are bounded per page and range-checked")
           PY

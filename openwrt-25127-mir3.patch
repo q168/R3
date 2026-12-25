@@ -2139,7 +2139,8 @@ new file mode 100644
 +{
 +	size_t oobsize = 1<<ra->oob_shift;
 +	uint8_t *buf = ra->buffers + (1<<ra->page_shift);
-+	int retsize=0;
++	int retsize = 0;
++	size_t requested;
 +
 +	ra_dbg("%s: size:%x, mode:%x, offs:%x  \n", __func__, size, mode, ooboffs);
 +
@@ -2147,7 +2148,7 @@ new file mode 100644
 +	case MTD_OPS_PLACE_OOB:
 +	case MTD_OPS_RAW:
 +		if (ooboffs < 0 || ooboffs > oobsize)
-+			return -1;
++			return -EINVAL;
 +
 +		size = min(size, oobsize - ooboffs);
 +		memcpy(oob, buf + ooboffs, size);
@@ -2158,9 +2159,10 @@ new file mode 100644
 +		uint32_t woffs = ooboffs;
 +
 +		if (ooboffs < 0 || ooboffs > ra->oob->oobavail)
-+			return -1;
++			return -EINVAL;
 +
-+		size = min(size, ra->oob->oobavail - ooboffs);
++		requested = min(size, ra->oob->oobavail - ooboffs);
++		size = requested;
 +		for(free = ra->oob->oobfree; free->length && size; free++) {
 +			int wlen = free->length - woffs;
 +			int bytes = 0;
@@ -2178,13 +2180,13 @@ new file mode 100644
 +			size -= bytes;
 +			retsize += bytes;
 +		}
-+		return retsize;
++		return retsize == requested ? retsize : -EINVAL;
 +	}
 +	default:
 +		return -EINVAL;
 +	}
 +
-+	return -1;
++	return -EINVAL;
 +}
 +
 +/**
@@ -2465,6 +2467,9 @@ new file mode 100644
 +	struct ra_nand_chip *ra = (struct ra_nand_chip *)mtd->priv;
 +	int ret;
 +
++	if (!instr || instr->addr < 0 || instr->addr > mtd->size ||
++	    instr->len > mtd->size - instr->addr)
++		return -EINVAL;
 +	ra_dbg("%s: start:%x, len:%x \n", __func__,
 +	       (unsigned int)instr->addr, (unsigned int)instr->len);
 +
@@ -2485,6 +2490,11 @@ new file mode 100644
 +
 +	ra_dbg("%s: to 0x%x len=0x%x\n", __func__, to, len);
 +
++	if (!retlen)
++		return -EINVAL;
++	*retlen = 0;
++	if (len && !buf)
++		return -EINVAL;
 +	if (to < 0 || to > mtd->size || len > mtd->size - to)
 +		return -EINVAL;
 +
@@ -2522,6 +2532,11 @@ new file mode 100644
 +
 +	ra_dbg("%s: mtd:%p from:%x, len:%x, buf:%p \n", __func__, mtd, (unsigned int)from, len, buf);
 +
++	if (!retlen)
++		return -EINVAL;
++	*retlen = 0;
++	if (len && !buf)
++		return -EINVAL;
 +	/* Do not allow reads past end of device */
 +	if (from < 0 || from > mtd->size || len > mtd->size - from)
 +		return -EINVAL;
@@ -2555,6 +2570,9 @@ new file mode 100644
 +
 +	if (!ops || (ops->len && !ops->datbuf) ||
 +	    (ops->ooblen && !ops->oobbuf) || from < 0 || from > mtd->size)
++		return -EINVAL;
++	if (ops->mode != MTD_OPS_AUTO_OOB &&
++	    ops->mode != MTD_OPS_PLACE_OOB && ops->mode != MTD_OPS_RAW)
 +		return -EINVAL;
 +	if (ops->len > mtd->size - from)
 +		return -EINVAL;
@@ -2592,6 +2610,9 @@ new file mode 100644
 +
 +	if (!ops || (ops->len && !ops->datbuf) ||
 +	    (ops->ooblen && !ops->oobbuf) || to < 0 || to >= mtd->size)
++		return -EINVAL;
++	if (ops->mode != MTD_OPS_AUTO_OOB &&
++	    ops->mode != MTD_OPS_PLACE_OOB && ops->mode != MTD_OPS_RAW)
 +		return -EINVAL;
 +	if (ops->len > mtd->size - to || !IS_ALIGNED(to, mtd->writesize))
 +		return -EINVAL;

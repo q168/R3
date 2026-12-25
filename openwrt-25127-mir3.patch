@@ -1781,6 +1781,8 @@ new file mode 100644
 +			printk("%s: page program verification failed: %d\n",
 +			       __func__, status);
 +			/* Do not re-program the page or alter OOB as a side effect. */
++			if (status == -EIO)
++				return -EIO;
 +			return ecc_en ? -EBADMSG : -EIO;
 +		}
 +	}

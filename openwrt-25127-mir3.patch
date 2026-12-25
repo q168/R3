@@ -2268,7 +2268,7 @@ new file mode 100644
 +
 +	while (datalen) {
 +		int len, ret, ecc_en = FLAG_ECC_EN;
-+		int offs;
++		int offs, oob_write_len = 0;
 +
 +		page = (int)((addr & ((1ULL << ra->chip_shift) - 1)) >>
 +			     ra->page_shift);
@@ -2286,19 +2286,15 @@ new file mode 100644
 +					   ra->buffers + pagesize, oobsize, FLAG_NONE);
 +			if (ret)
 +				return ret;
-+			len = min_t(uint32_t, ooblen, oobavail - ooboffs);
++			oob_write_len = min_t(uint32_t, ooblen, oobavail - ooboffs);
 +			if (ops->mode != MTD_OPS_AUTO_OOB &&
 +			    ooboffs <= ra->badblockpos &&
-+			    ra->badblockpos < ooboffs + len)
++			    ra->badblockpos < ooboffs + oob_write_len)
 +				return -EPERM;
 +			ret = nand_write_oob_buf(ra, ra->buffers + pagesize,
-+						 oob, len, ops->mode, ooboffs);
-+			if (ret != len)
++						 oob, oob_write_len, ops->mode, ooboffs);
++			if (ret != oob_write_len)
 +				return ret < 0 ? ret : -EINVAL;
-+			oob += len;
-+			ooblen -= len;
-+			ops->oobretlen += len;
-+			ooboffs = 0;
 +		}
 +
 +		offs = addr & pagemask;
@@ -2312,6 +2308,12 @@ new file mode 100644
 +				       ops->mode == MTD_OPS_PLACE_OOB) ? 0 : ecc_en));
 +		if (ret)
 +			return ret;
++		if (oob_write_len) {
++			oob += oob_write_len;
++			ooblen -= oob_write_len;
++			ops->oobretlen += oob_write_len;
++			ooboffs = 0;
++		}
 +		ops->retlen += len;
 +		addr = (page + 1) << ra->page_shift;
 +	}

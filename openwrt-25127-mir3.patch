@@ -1765,24 +1765,28 @@ new file mode 100644
 +	}
 +
 +
-+	if (flags & FLAG_VERIFY) { // verify and correct ecc
-+		status = nfc_ecc_verify(ra, buf, page, FL_WRITING);
++	if (flags & FLAG_VERIFY) {
++		if (ecc_en) {
++			status = nfc_ecc_verify(ra, buf, page, FL_WRITING);
++		} else {
++			/* RAW/PLACE_OOB writes carry caller-supplied ECC/OOB bytes.
++			 * Verify the programmed bytes verbatim instead of comparing
++			 * them against freshly generated ECC. */
++			status = nfc_read_page(ra, ra->readback_buffers, page, FLAG_NONE);
++			if (!status && memcmp(buf, ra->readback_buffers, size))
++				status = -EIO;
++		}
 +
 +#ifdef RANDOM_GEN_BAD_BLOCK
-+		if (((random32() & 0x1ff) == 0x0) && (page >= 0x100)) // randomly create bad block
-+		{
-+			printk("hmm... create a bad block at page %x\n", (bus_addr >> 16));
++		if (((random32() & 0x1ff) == 0x0) && (page >= 0x100))
 +			status = -1;
-+		}
 +#endif
 +
 +		if (status != 0) {
 +			printk("%s: page program verification failed: %d\n",
 +			       __func__, status);
-+			/* Do not re-program the page or copy unrelated OOB bytes here.
-+			 * The MTD caller decides whether a confirmed media failure
-+			 * warrants an explicit block_markbad operation. */
-+			return -EBADMSG;
++			/* Do not re-program the page or alter OOB as a side effect. */
++			return ecc_en ? -EBADMSG : -EIO;
 +		}
 +	}
 +

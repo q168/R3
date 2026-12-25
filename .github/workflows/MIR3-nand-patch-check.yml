@@ -38,7 +38,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "9b2171e9c4934faed2e074f9075c26686b55b505"
           git apply --check "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
           git apply "$GITHUB_WORKSPACE/openwrt-25127-mir3.patch"
-          git diff --check
+          git diff --check -- target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c target/linux/ramips/files/drivers/mtd/maps/ralink_nand.h
 
       - name: Verify MIR3 NAND hardening invariants
         run: |

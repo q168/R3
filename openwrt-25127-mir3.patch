@@ -2353,6 +2353,7 @@ new file mode 100644
 +{
 +	int page, i = 0;
 +	int ecc_status = 0;
++	int ecc_failed = 0;
 +	uint32_t datalen = ops->len;
 +	uint32_t ooblen = ops->ooblen;
 +	uint8_t *oob = ops->oobbuf;
@@ -2408,6 +2409,8 @@ new file mode 100644
 +			}
 +		}
 +
++		if (ret == -EBADMSG)
++			ecc_failed++;
 +		if (ret == -EBADMSG || (ret == -EUCLEAN && !ecc_status))
 +			ecc_status = ret;
 +
@@ -2442,8 +2445,10 @@ new file mode 100644
 +		addr = (page+1) << ra->page_shift;
 +	}
 +
-+	if (ranfc_ecc_corrected && ranfc_mtd)
++	if (ranfc_mtd) {
 +		ranfc_mtd->ecc_stats.corrected += ranfc_ecc_corrected;
++		ranfc_mtd->ecc_stats.failed += ecc_failed;
++	}
 +	if (ecc_status == -EBADMSG)
 +		return -EBADMSG;
 +	if (ecc_status == -EUCLEAN || ranfc_ecc_corrected)
@@ -2632,7 +2637,7 @@ new file mode 100644
 +	struct ra_nand_chip *ra = mtd->priv;
 +	int ret;
 +
-+	if (ofs < 0 || ofs >= mtd->size || !IS_ALIGNED(ofs, mtd->erasesize))
++	if (ofs < 0 || ofs >= mtd->size)
 +		return -EINVAL;
 +	ra_dbg("%s: \n", __func__);
 +	nand_get_device(ra, FL_WRITING);

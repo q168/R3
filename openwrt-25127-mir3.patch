@@ -1779,17 +1779,11 @@ new file mode 100644
 +#endif
 +
 +		if (status != 0) {
-+			printk("%s: ecc_verify fail: ret:%x \n", __func__, status);
-+			oob[ra->badblockpos] = 0x33;
-+			page -= page % (CFG_BLOCKSIZE/CFG_PAGESIZE);
-+			printk("create a bad block at page %x\n", page);
-+			if (!is_nand_page_2048)
-+				status = nfc_write_oob(ra, page, ra->badblockpos, oob+ra->badblockpos, 1, flags);
-+			else
-+			{
-+				status = _nfc_write_raw_data(cmd1, cmd3, bus_addr, bus_addr2, conf, buf, size, flags);
-+				nfc_write_oob(ra, page, 0, oob, 16, FLAG_NONE);
-+			}
++			printk("%s: page program verification failed: %d\n",
++			       __func__, status);
++			/* Do not re-program the page or copy unrelated OOB bytes here.
++			 * The MTD caller decides whether a confirmed media failure
++			 * warrants an explicit block_markbad operation. */
 +			return -EBADMSG;
 +		}
 +	}
@@ -1882,41 +1876,52 @@ new file mode 100644
 + */
 +static int nand_block_checkbad(struct ra_nand_chip *ra, loff_t offs)
 +{
-+	int page, block;
-+	int ret = 4;
++	int block, first_page, pages_per_block;
++	int marker_pages[3];
++	int i, ret;
++	u8 marker;
 +	unsigned int tag;
-+	char *str[]= {"UNK", "RES", "BAD", "GOOD"};
++	char *str[] = {"UNK", "RES", "BAD", "GOOD"};
 +
 +	if (ranfc_bbt == 0)
 +		return 0;
 +
-+	{
-+		// align with chip
-+
-+		offs = offs & ((1<<ra->chip_shift) -1);
-+
-+		page = offs >> ra->page_shift;
-+		block = offs >> ra->erase_shift;
-+	}
-+
++	/* Convert the address to this chip's local eraseblock number. */
++	offs &= (1ULL << ra->chip_shift) - 1;
++	block = offs >> ra->erase_shift;
 +	tag = ra_nand_bbt_get(ra, block);
 +
 +	if (tag == BBT_TAG_UNKNOWN) {
-+		ret = nfc_read_oob(ra, page, ra->badblockpos, (char*)&tag, 1, FLAG_NONE);
-+		if (ret == 0)
-+			tag = ((le32_to_cpu(tag) & 0x0ff) == 0x0ff) ? BBT_TAG_GOOD : BBT_TAG_BAD;
-+		else
-+			tag = BBT_TAG_BAD;
++		pages_per_block = 1 << (ra->erase_shift - ra->page_shift);
++		first_page = block * pages_per_block;
++		marker_pages[0] = first_page;
++		marker_pages[1] = first_page + 1;
++		marker_pages[2] = first_page + pages_per_block - 1;
 +
++		/* Spansion S34ML01G1: inspect first, second and last page markers. */
++		for (i = 0; i < ARRAY_SIZE(marker_pages); i++) {
++			marker = 0xff;
++			ret = nfc_read_oob(ra, marker_pages[i], ra->badblockpos,
++					   &marker, 1, FLAG_NONE);
++			if (ret)
++				return ret;
++			if (marker != 0xff) {
++				tag = BBT_TAG_BAD;
++				break;
++			}
++		}
++
++		if (i == ARRAY_SIZE(marker_pages))
++			tag = BBT_TAG_GOOD;
 +		ra_nand_bbt_set(ra, block, tag);
 +	}
 +
 +	if (tag != BBT_TAG_GOOD) {
-+		printk("%s: offs:%x tag: %s \n", __func__, (unsigned int)offs, str[tag]);
++		printk("%s: offs:%llx tag: %s \n", __func__, offs, str[tag]);
 +		return 1;
 +	}
-+	else
-+		return 0;
++
++	return 0;
 +}
 +
 +/**
@@ -1924,48 +1929,41 @@ new file mode 100644
 + */
 +static int nand_block_markbad(struct ra_nand_chip *ra, loff_t offs)
 +{
-+	int page, block;
-+	int ret = 4;
++	int block, first_page, pages_per_block, i, ret;
++	u8 marker, bad_marker = 0x00;
 +	unsigned int tag;
-+	char *ecc;
 +
-+	// align with chip
-+	ra_dbg("%s offs: %x \n", __func__, (int)offs);
-+
-+	offs = offs & ((1<<ra->chip_shift) -1);
-+
-+	page = offs >> ra->page_shift;
++	offs &= (1ULL << ra->chip_shift) - 1;
 +	block = offs >> ra->erase_shift;
-+
 +	tag = ra_nand_bbt_get(ra, block);
-+
-+	if (tag == BBT_TAG_BAD) {
-+		printk("%s: mark repeatedly \n", __func__);
++	if (tag == BBT_TAG_BAD)
 +		return 0;
-+	}
 +
-+	// new tag as bad
-+	tag =BBT_TAG_BAD;
-+	ret = nfc_read_page(ra, ra->buffers, page, FLAG_NONE);
-+	if (ret != 0) {
-+		printk("%s: fail to read bad block tag \n", __func__);
-+		goto tag_bbt;
-+	}
-+
-+	ecc = &ra->buffers[(1<<ra->page_shift)+ra->badblockpos];
-+	if (*ecc == (char)0x0ff) {
-+		//tag into flash
-+		*ecc = (char)tag;
-+		ret = nfc_write_page(ra, ra->buffers, page, FLAG_MARK_BAD);
++	pages_per_block = 1 << (ra->erase_shift - ra->page_shift);
++	first_page = block * pages_per_block;
++	for (i = 0; i < 2; i++) {
++		marker = 0xff;
++		ret = nfc_read_oob(ra, first_page + i, ra->badblockpos,
++				   &marker, 1, FLAG_NONE);
 +		if (ret)
-+			printk("%s: fail to write bad block tag \n", __func__);
++			return ret;
++		if (marker == 0xff) {
++			ret = nfc_write_oob(ra, first_page + i, ra->badblockpos,
++					    &bad_marker, 1, FLAG_NONE);
++			if (ret)
++				return ret;
++			marker = 0xff;
++			ret = nfc_read_oob(ra, first_page + i, ra->badblockpos,
++					   &marker, 1, FLAG_NONE);
++			if (ret)
++				return ret;
++			if (marker != bad_marker)
++				return -EIO;
++		}
 +	}
 +
-+tag_bbt:
-+	//update bbt
-+	ra_nand_bbt_set(ra, block, tag);
-+
-+	return ret;
++	ra_nand_bbt_set(ra, block, BBT_TAG_BAD);
++	return 0;
 +}
 +
 +#if defined (WORKAROUND_RX_BUF_OV)
@@ -2070,7 +2068,6 @@ new file mode 100644
 +	ret = ((state == MTD_ERASE_DONE) ? 0 : -EIO);
 +
 +	if (ret) {
-+		ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);
 +	}
 +
 +	/* Return more or less happy */
@@ -2310,7 +2307,6 @@ new file mode 100644
 +		ret = nfc_write_page(ra, ra->buffers, page, FLAG_VERIFY |
 +		                     ((ops->mode == MTD_OPS_RAW || ops->mode == MTD_OPS_PLACE_OOB) ? 0 : ecc_en ));
 +		if (ret) {
-+			ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);
 +			return ret;
 +		}
 +
@@ -2381,7 +2377,6 @@ new file mode 100644
 +
 +			if (ret && ret != -EUCLEAN) {
 +				printk("read again fail \n");
-+				ra_nand_bbt_set(ra, addr >> ra->erase_shift, BBT_TAG_BAD);
 +				if ((ret != -EUCLEAN) && (ret != -EBADMSG)) {
 +					return ret;
 +				}

@@ -1885,6 +1885,8 @@ new file mode 100644
 +
 +	if (ranfc_bbt == 0)
 +		return 0;
++	if (nfc_enable_chip(ra, offs, 1) < 0)
++		return -EIO;
 +
 +	/* Convert the address to this chip's local eraseblock number. */
 +	offs &= (1ULL << ra->chip_shift) - 1;
@@ -1933,6 +1935,9 @@ new file mode 100644
 +	u8 marker, bad_marker = 0x00;
 +	unsigned int tag;
 +
++	ret = nfc_enable_chip(ra, offs, 0);
++	if (ret)
++		return -EIO;
 +	offs &= (1ULL << ra->chip_shift) - 1;
 +	block = offs >> ra->erase_shift;
 +	tag = ra_nand_bbt_get(ra, block);

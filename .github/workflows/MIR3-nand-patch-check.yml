@@ -7,6 +7,9 @@ on:
     paths:
       - "openwrt-25127-mir3.patch"
       - ".github/workflows/MIR3-nand-patch-check.yml"
+  pull_request:
+    branches:
+      - mir3/openwrt-25.12.7
   workflow_dispatch:
 
 permissions:

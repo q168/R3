@@ -1,0 +1,456 @@
+name: OpenWrt 25.12.7 - Xiaomi Mi Router 3 (MIR3) - Packages - 20261225T033854Z
+
+on:
+  push:
+    branches:
+      - mir3/openwrt-25.12.7
+    paths:
+      - "openwrt-25127-mir3.patch"
+      - ".github/workflows/R3-25.12.7-packages-20261225T033854Z.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OPENWRT_REPO: https://github.com/openwrt/openwrt
+  OPENWRT_COMMIT: 9b2171e9c4934faed2e074f9075c26686b55b505
+  PATCH_FILE: openwrt-25127-mir3.patch
+  TZ: Asia/Taipei
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          for source in /etc/apt/sources.list.d/*; do
+            if [ -f "$source" ] && sudo grep -q "packages.microsoft.com" "$source"; then
+              sudo mv "$source" "$source.disabled"
+            fi
+          done
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3 python3-setuptools \
+            python3-pyelftools rsync swig unzip zlib1g-dev file wget curl \
+            device-tree-compiler libelf-dev xsltproc zstd qemu-utils time \
+            libgmp3-dev libmpc-dev libmpfr-dev python3-yaml
+          sudo timedatectl set-timezone "$TZ"
+
+      - name: Checkout exact OpenWrt 25.12.7 commit
+        run: |
+          git init openwrt
+          cd openwrt
+          git remote add origin "$OPENWRT_REPO"
+          git fetch --depth 1 origin "$OPENWRT_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$OPENWRT_COMMIT"
+          grep -Fq 'VERSION_NUMBER:=$(if $(VERSION_NUMBER),$(VERSION_NUMBER),25.12.7)' include/version.mk
+          grep -q '^KERNEL_PATCHVER:=6.12$' target/linux/ramips/Makefile
+
+      - name: Update and install feeds required by the selected packages
+        working-directory: openwrt
+        run: |
+          # Keep the successful Selector workflow's feed model; routing is added
+          # only because mesh11sd is requested from that feed.
+          ./scripts/feeds update packages luci routing
+          ./scripts/feeds install \
+            luci luci-ssl \
+            luci-app-attendedsysupgrade \
+            luci-app-samba4 \
+            luci-app-p910nd \
+            luci-app-commands \
+            mesh11sd \
+            ntfs-3g exfatprogs btrfs-progs usbutils dosfstools
+
+      - name: Apply MIR3 platform patch
+        run: |
+          cat > openwrt/.config <<'EOF'
+          # Start from the proven MIR3 Selector profile; add packages only.
+          CONFIG_TARGET_ramips=y
+          CONFIG_TARGET_ramips_mt7620_nand=y
+          CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_PACKAGE_kmod-rt2800-soc=y
+          CONFIG_PACKAGE_kmod-mt76x2=y
+          CONFIG_PACKAGE_luci=y
+          # LuCI translation packages are hidden Kconfig entries; this language
+          # selector includes available Simplified Chinese translations at defconfig.
+          CONFIG_LUCI_LANG_zh_Hans=y
+
+          # Keep the base-system package choices from the previous Packages profile.
+          CONFIG_PACKAGE_apk-mbedtls=y
+          CONFIG_PACKAGE_base-files=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_dropbear=y
+          CONFIG_PACKAGE_firewall4=y
+          CONFIG_PACKAGE_fstools=y
+          CONFIG_PACKAGE_kmod-gpio-button-hotplug=y
+          CONFIG_PACKAGE_kmod-leds-gpio=y
+          CONFIG_PACKAGE_kmod-nft-offload=y
+          CONFIG_PACKAGE_libc=y
+          CONFIG_PACKAGE_libgcc=y
+          CONFIG_PACKAGE_libustream-mbedtls=y
+          CONFIG_PACKAGE_logd=y
+          CONFIG_PACKAGE_mtd=y
+          CONFIG_PACKAGE_netifd=y
+          CONFIG_PACKAGE_nftables-json=y
+          CONFIG_PACKAGE_odhcp6c=y
+          CONFIG_PACKAGE_odhcpd-ipv6only=y
+          CONFIG_PACKAGE_ppp=y
+          CONFIG_PACKAGE_ppp-mod-pppoe=y
+          CONFIG_PACKAGE_procd-ujail=y
+          CONFIG_PACKAGE_uboot-envtools=y
+          CONFIG_PACKAGE_uci=y
+          CONFIG_PACKAGE_uclient-fetch=y
+          CONFIG_PACKAGE_urandom-seed=y
+          CONFIG_PACKAGE_urngd=y
+
+          # Web administration and applications
+          CONFIG_PACKAGE_luci-ssl=y
+          CONFIG_PACKAGE_luci-app-attendedsysupgrade=y
+          CONFIG_PACKAGE_luci-app-samba4=y
+          CONFIG_PACKAGE_luci-app-p910nd=y
+          CONFIG_PACKAGE_luci-app-commands=y
+
+          # Wireless mesh and networking
+          CONFIG_PACKAGE_wpad-mbedtls=y
+          CONFIG_PACKAGE_mesh11sd=y
+          CONFIG_PACKAGE_hostapd-common=y
+          CONFIG_PACKAGE_ip-full=y
+          CONFIG_PACKAGE_kmod-nft-bridge=y
+          CONFIG_PACKAGE_vxlan=y
+          CONFIG_PACKAGE_kmod-tcp-bbr=y
+
+          # USB storage and filesystems
+          CONFIG_PACKAGE_kmod-usb-storage=y
+          CONFIG_PACKAGE_kmod-usb-storage-uas=y
+          CONFIG_PACKAGE_kmod-usb-storage-extras=y
+          CONFIG_PACKAGE_blockd=y
+          CONFIG_PACKAGE_block-mount=y
+          CONFIG_PACKAGE_kmod-fs-btrfs=y
+          CONFIG_PACKAGE_kmod-fs-exfat=y
+          CONFIG_PACKAGE_kmod-fs-ext4=y
+          CONFIG_PACKAGE_kmod-fs-f2fs=y
+          CONFIG_PACKAGE_kmod-fs-vfat=y
+          CONFIG_PACKAGE_ntfs-3g=y
+          CONFIG_PACKAGE_exfat-mkfs=y
+          CONFIG_PACKAGE_exfat-fsck=y
+          CONFIG_PACKAGE_dosfstools=y
+          CONFIG_PACKAGE_btrfs-progs=y
+          CONFIG_PACKAGE_usbutils=y
+          CONFIG_PACKAGE_e2fsprogs=y
+          CONFIG_PACKAGE_f2fsck=y
+          CONFIG_PACKAGE_mkf2fs=y
+
+          # USB networking and printer support
+          CONFIG_PACKAGE_kmod-usb-net-rndis=y
+          CONFIG_PACKAGE_kmod-usb-printer=y
+          CONFIG_PACKAGE_cfdisk=y
+          EOF
+          cd openwrt
+          git apply --check "$GITHUB_WORKSPACE/$PATCH_FILE"
+          git apply "$GITHUB_WORKSPACE/$PATCH_FILE"
+          grep -Fq 'DEPENDS += @TARGET_ramips +kmod-rt2800-mmio +kmod-rt2800-lib' package/kernel/mac80211/ralink.mk
+          # Full wpad-mbedtls conflicts with the target's basic variant.
+          # Remove only that default; do not otherwise alter target definitions.
+          TARGET_MK="target/linux/ramips/mt7620_nand/target.mk"
+          grep -Fq 'wpad-basic-mbedtls' "$TARGET_MK"
+          sed -i 's/ wpad-basic-mbedtls//' "$TARGET_MK"
+          ! grep -Fq 'wpad-basic-mbedtls' "$TARGET_MK"
+
+      - name: Resolve and verify configuration
+        working-directory: openwrt
+        run: |
+          # The package scanner tracks package/Makefile but not included ralink.mk.
+          # Force a fresh scan so the patched rt2800-soc dependency reaches Kconfig.
+          rm -f tmp/.packageinfo tmp/.config-package.in tmp/.targetinfo
+          rm -f tmp/info/.packageinfo-* tmp/info/.files-packageinfo*
+          cp .config .config.requested
+          make defconfig 2>&1 | tee "$GITHUB_WORKSPACE/defconfig.log"
+          REQUESTED_PACKAGES="$(sed -n 's/^CONFIG_PACKAGE_\(.*\)=y$/\1/p' .config.requested)"
+          missing_packages=()
+          for package in $REQUESTED_PACKAGES; do
+            if ! grep -qx "CONFIG_PACKAGE_${package}=y" .config; then
+              missing_packages+=("$package")
+            fi
+          done
+          if (("${#missing_packages[@]}" > 0)); then
+            printf '::error::Requested packages not selected: %s\n' "${missing_packages[*]}"
+            exit 1
+          fi
+          grep -Fxq 'CONFIG_PACKAGE_wpad-mbedtls=y' .config
+          ! grep -Fxq 'CONFIG_PACKAGE_wpad-basic-mbedtls=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_mesh11sd=y' .config
+          # Confirm the language selector generated the hidden translation packages.
+          for package in luci-i18n-base-zh-cn luci-i18n-samba4-zh-cn luci-i18n-p910nd-zh-cn luci-i18n-commands-zh-cn; do
+            grep -Fxq "CONFIG_PACKAGE_${package}=y" .config
+          done
+          echo "=== All requested packages survived defconfig ==="
+          echo "=== Resolved MIR3 config ==="
+          grep -E '^(CONFIG_TARGET_ramips|CONFIG_TARGET_ramips_mt7620_nand|CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3|CONFIG_PCI_SUPPORT|CONFIG_USB_SUPPORT|CONFIG_DEFAULT_kmod-rt2800-soc|CONFIG_PACKAGE_kmod-(mac80211|rt2x00-lib|rt2x00-mmio|rt2800-lib|rt2800-mmio|rt2800-soc)|CONFIG_TARGET_ROOTFS_SQUASHFS|CONFIG_TARGET_ROOTFS_INITRAMFS|CONFIG_PACKAGE_luci|CONFIG_PACKAGE_luci-i18n-base-zh-cn)=' .config || true
+          echo "=== Patched rt2800-soc Makefile definition ==="
+          grep -n -A7 -B2 "define KernelPackage/rt2800-soc" package/kernel/mac80211/ralink.mk || true
+          echo "=== rt2800-soc package definition ==="
+          grep -n -A15 -B2 'config PACKAGE_kmod-rt2800-soc' tmp/.config-package.in || true
+          echo "=== rt2800-soc package metadata ==="
+          grep -n -A25 -B5 "Package: kmod-rt2800-soc" tmp/.packageinfo || true
+          grep -n -B20 -A25 "rt2800-soc" tmp/.packageinfo || true
+          grep -R -n "TARGET_ramips_mt7620" package feeds target/linux/ramips | head -80 || true
+          grep -R -n "TARGET_ramips_mt7620" package/kernel/mac80211 || true
+          grep -n 'rt2800-soc' tmp/.config-package.in || true
+          echo "=== NAND kernel config ==="
+          grep -E '^(CONFIG_MTD_NAND_MT7620|CONFIG_MTD_UBI|CONFIG_UBIFS_FS)=' target/linux/ramips/mt7620_nand/config-6.12 || true
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand=y$' .config
+          grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
+          grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-rt2800-soc=y$' .config
+          grep -q '^CONFIG_PACKAGE_kmod-mt76x2=y$' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
+          test -f "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
+          grep -q '^CONFIG_UBIFS_FS=y$' "$KERNEL_CONFIG"
+          ! grep -q '^CONFIG_MTD_NAND_MT7620=y$' target/linux/ramips/mt7620/config-6.12
+          ! grep -Eq '^CONFIG_ALL(_KMODS|_NONSHARED)?=y$' .config
+          ! grep -q '^CONFIG_KERNEL_DEBUG_INFO=y$' .config
+          cp .config "$GITHUB_WORKSPACE/build.config"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/kernel.config"
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -print -delete
+
+      - name: Compile firmware
+        working-directory: openwrt
+        run: |
+          # Retain the exact successful workflow's build policy: parallel build,
+          # followed by a complete serial verbose retry if parallel compilation fails.
+          set +e
+          set -o pipefail
+          make -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/compile-parallel.log"
+          parallel_status=${PIPESTATUS[0]}
+          echo "parallel_exit_code=$parallel_status"
+          if [ "$parallel_status" -ne 0 ]; then
+            echo "::warning::Parallel build failed; retrying the complete firmware build serially with verbose logs."
+            make -j1 V=s 2>&1 | tee "$GITHUB_WORKSPACE/compile-serial.log"
+            serial_status=${PIPESTATUS[0]}
+            echo "serial_exit_code=$serial_status"
+            exit "$serial_status"
+          fi
+          exit 0
+
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-packages-diagnostics-20261225T033854Z-${{ github.run_number }}
+          path: |
+            defconfig.log
+            compile-parallel.log
+            compile-serial.log
+            openwrt/.config
+            openwrt/.config.requested
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Independently verify MIR3 initramfs kernel
+        working-directory: openwrt
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          IMAGE="$(find "$IMAGE_DIR" -maxdepth 1 -type f -name '*-initramfs-kernel.bin' -print -quit)"
+          if [ -z "$IMAGE" ] || [ ! -s "$IMAGE" ]; then
+            echo "::error::MIR3 initramfs-kernel.bin was not found or is empty in $IMAGE_DIR"
+            find "$IMAGE_DIR" -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort || true
+            exit 1
+          fi
+          echo "Initramfs image: $IMAGE ($(stat -c %s "$IMAGE") bytes)"
+          mkdir -p "$GITHUB_WORKSPACE/verification"
+
+          # OpenWrt's KERNEL_BUILD_DIR is linux-$(BOARD)_$(SUBTARGET). The MIR3 patch
+          # adds the mt7620_nand subtarget, so this directory is linux-ramips_mt7620_nand.
+          KERNEL_BUILD_DIR="$(find build_dir -type d -path '*/linux-ramips_mt7620_nand/linux-6.12*' -print -quit)"
+          if [ -z "$KERNEL_BUILD_DIR" ]; then
+            echo "::error::MIR3 kernel build directory was not found; available kernel dirs:"
+            find build_dir -type d -path '*/linux-*/linux-*' -print | sort | tail -40 || true
+            exit 1
+          fi
+          KERNEL_CONFIG="$KERNEL_BUILD_DIR/.config"
+          if [ ! -s "$KERNEL_CONFIG" ]; then
+            echo "::error::Kernel config missing: $KERNEL_CONFIG"
+            exit 1
+          fi
+          echo "Kernel build directory: $KERNEL_BUILD_DIR"
+          grep -Fxq 'CONFIG_BLK_DEV_INITRD=y' "$KERNEL_CONFIG"
+          grep -Eq '^CONFIG_INITRAMFS_SOURCE="[^"]+"' "$KERNEL_CONFIG"
+
+          # The kernel build's generated newc archive is the payload embedded in vmlinux.
+          INITRAMFS_CPIO="$KERNEL_BUILD_DIR/usr/initramfs_data.cpio"
+          if [ ! -s "$INITRAMFS_CPIO" ]; then
+            echo "::error::Generated initramfs CPIO missing or empty: $INITRAMFS_CPIO"
+            find "$KERNEL_BUILD_DIR/usr" -maxdepth 1 -type f -name '*initramfs*' -printf '%f %s bytes\\n' 2>/dev/null | sort || true
+            exit 1
+          fi
+          echo "Generated initramfs CPIO: $INITRAMFS_CPIO ($(stat -c %s "$INITRAMFS_CPIO") bytes)"
+
+          python3 - "$IMAGE" "$INITRAMFS_CPIO" "$KERNEL_CONFIG" <<'PY'
+          import hashlib
+          import pathlib
+          import struct
+          import sys
+          import zlib
+
+          image = pathlib.Path(sys.argv[1])
+          cpio = pathlib.Path(sys.argv[2])
+          config = pathlib.Path(sys.argv[3])
+          data = image.read_bytes()
+          if len(data) <= 64:
+              raise SystemExit("initramfs kernel image is unexpectedly short")
+
+          # MIR3 uses the ramips Device/Default pipeline: kernel-bin | append-dtb |
+          # lzma | uImage. Validate the legacy uImage header and its payload CRCs.
+          fields = struct.unpack(">7I4B32s", data[:64])
+          magic, header_crc, timestamp, payload_size, load, entry, payload_crc = fields[:7]
+          os_id, arch, image_type, compression = fields[7:11]
+          if magic != 0x27051956:
+              raise SystemExit(f"unexpected uImage magic: 0x{magic:08x}")
+          header = bytearray(data[:64])
+          header[4:8] = b"\x00\x00\x00\x00"
+          if zlib.crc32(header) & 0xffffffff != header_crc:
+              raise SystemExit("uImage header CRC mismatch")
+          payload = data[64:]
+          if payload_size != len(payload):
+              raise SystemExit(f"uImage payload length mismatch: header={payload_size}, actual={len(payload)}")
+          if zlib.crc32(payload) & 0xffffffff != payload_crc:
+              raise SystemExit("uImage payload CRC mismatch")
+          if (os_id, arch, image_type, compression) != (5, 5, 2, 3):
+              raise SystemExit(
+                  "unexpected uImage type tuple "
+                  f"(os={os_id}, arch={arch}, type={image_type}, comp={compression}); "
+                  "expected Linux/MIPS/kernel/LZMA"
+              )
+
+          # Parse the generated initramfs newc archive and require essential boot files.
+          archive = cpio.read_bytes()
+          names = set()
+          offset = 0
+          while offset + 110 <= len(archive):
+              header = archive[offset:offset + 110]
+              if header[:6] not in (b"070701", b"070702"):
+                  raise SystemExit(f"invalid newc CPIO header at offset {offset}")
+              try:
+                  file_size = int(header[54:62], 16)
+                  name_size = int(header[94:102], 16)
+              except ValueError as exc:
+                  raise SystemExit(f"invalid newc CPIO numeric field: {exc}")
+              name_start = offset + 110
+              name_end = name_start + name_size
+              if name_size < 1 or name_end > len(archive):
+                  raise SystemExit("invalid newc CPIO pathname length")
+              name = archive[name_start:name_end - 1].decode("utf-8", "replace")
+              names.add(name.lstrip("./"))
+              data_start = (name_end + 3) & ~3
+              data_end = data_start + file_size
+              if data_end > len(archive):
+                  raise SystemExit(f"truncated CPIO member: {name}")
+              offset = (data_end + 3) & ~3
+              if name == "TRAILER!!!":
+                  break
+          else:
+              raise SystemExit("newc CPIO trailer not found")
+
+          required = {"init", "etc", "sbin/init"}
+          missing = sorted(required - names)
+          if missing:
+              raise SystemExit("initramfs is missing essential entries: " + ", ".join(missing))
+
+          report = [
+              "MIR3 initramfs-kernel.bin independent verification: PASS",
+              f"image={image}",
+              f"image_size={len(data)}",
+              f"image_sha256={hashlib.sha256(data).hexdigest()}",
+              f"uimage_load=0x{load:08x}",
+              f"uimage_entry=0x{entry:08x}",
+              f"uimage_payload_size={payload_size}",
+              f"initramfs_cpio={cpio}",
+              f"initramfs_cpio_size={len(archive)}",
+              f"initramfs_entries={len(names)}",
+              "required_entries=init,etc,sbin/init",
+              f"kernel_config={config}",
+          ]
+          pathlib.Path(sys.argv[1] + ".verification.txt").write_text("\n".join(report) + "\n")
+          print("\n".join(report))
+          PY
+          cat "$IMAGE.verification.txt"
+          cp "$IMAGE.verification.txt" "$GITHUB_WORKSPACE/verification/initramfs-kernel-verification.txt"
+          cp "$KERNEL_CONFIG" "$GITHUB_WORKSPACE/verification/initramfs-kernel.config"
+          cp "$INITRAMFS_CPIO" "$GITHUB_WORKSPACE/verification/initramfs_data.cpio"
+
+      - name: Verify and collect MIR3 images
+        working-directory: openwrt
+        run: |
+          IMAGE_DIR="bin/targets/ramips/mt7620_nand"
+          test -d "$IMAGE_DIR"
+          find "$IMAGE_DIR" -maxdepth 2 -type f -printf '%f\n' | sort
+          find "$IMAGE_DIR" -type f -name '*sysupgrade.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*kernel1.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*rootfs0.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*breed-factory.bin' | grep -q .
+          find "$IMAGE_DIR" -type f -name '*-initramfs-kernel.bin' | grep -q .
+          # Verify every requested feature package, including translations and
+          # filesystem/USB utilities, is actually present in the generated image.
+          for package in \
+            kmod-rt2800-soc kmod-rt2800-mmio kmod-rt2800-lib kmod-rt2x00-lib kmod-mac80211 kmod-mt76x2 \
+            luci luci-ssl luci-i18n-base-zh-cn luci-app-attendedsysupgrade \
+            luci-app-samba4 luci-i18n-samba4-zh-cn \
+            luci-app-p910nd luci-i18n-p910nd-zh-cn \
+            luci-app-commands luci-i18n-commands-zh-cn \
+            mesh11sd wpad-mbedtls hostapd-common ip-full kmod-nft-bridge vxlan kmod-tcp-bbr \
+            kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras \
+            blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat \
+            ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils e2fsprogs f2fsck mkf2fs \
+            kmod-usb-net-rndis kmod-usb-printer cfdisk; do
+            grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
+          done
+          rm -rf "$IMAGE_DIR/packages"
+          mkdir -p "$GITHUB_WORKSPACE/firmware"
+          cp -a "$IMAGE_DIR"/. "$GITHUB_WORKSPACE/firmware/"
+          cp .config "$GITHUB_WORKSPACE/firmware/build.config"
+          mkdir -p "$GITHUB_WORKSPACE/firmware/verification"
+          cp "$GITHUB_WORKSPACE/verification/initramfs-kernel-verification.txt" "$GITHUB_WORKSPACE/firmware/verification/"
+          cp "$GITHUB_WORKSPACE/verification/initramfs-kernel.config" "$GITHUB_WORKSPACE/firmware/verification/"
+          cp target/linux/ramips/mt7620_nand/config-6.12 "$GITHUB_WORKSPACE/firmware/kernel.config"
+          printf '%s\n' "$OPENWRT_COMMIT" > "$GITHUB_WORKSPACE/firmware/openwrt-source-commit.txt"
+          cat > "$GITHUB_WORKSPACE/firmware/README.txt" <<'EOF'
+          MIR3 OpenWrt 25.12.7 - EXPERIMENTAL BUILD
+
+          This is a device-specific test build. A successful build does not prove
+          NAND reliability, radio calibration, Ethernet, bootloader compatibility,
+          or safe sysupgrade behavior.
+
+          Do not flash until the installed bootloader, active kernel slot, MTD map,
+          complete NAND backup, and recovery path have been verified. Never erase
+          the bootloader or factory calibration/MAC partition.
+          EOF
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MIR3-OpenWrt-25.12.7-20261225T033854Z-${{ github.run_number }}
+          path: firmware/
+          if-no-files-found: error
+          retention-days: 30

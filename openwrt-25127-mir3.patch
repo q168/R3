@@ -2253,6 +2253,13 @@ new file mode 100644
 +					    ra->buffers + pagesize, oobsize, FLAG_NONE);
 +			if (ret)
 +				return ret;
++			ret = nfc_read_oob(ra, page, 0, ra->readback_buffers,
++					   oobsize, FLAG_NONE);
++			if (ret)
++				return ret;
++			if (memcmp(ra->readback_buffers,
++				   ra->buffers + pagesize, oobsize))
++				return -EIO;
 +			oob += written;
 +			ooblen -= written;
 +			ops->oobretlen += written;
@@ -2462,7 +2469,7 @@ new file mode 100644
 +
 +	ra_dbg("%s: to 0x%x len=0x%x\n", __func__, to, len);
 +
-+	if ((to + len) > mtd->size)
++	if (to < 0 || to > mtd->size || len > mtd->size - to)
 +		return -EINVAL;
 +
 +	if (!len)
@@ -2500,7 +2507,7 @@ new file mode 100644
 +	ra_dbg("%s: mtd:%p from:%x, len:%x, buf:%p \n", __func__, mtd, (unsigned int)from, len, buf);
 +
 +	/* Do not allow reads past end of device */
-+	if ((from + len) > mtd->size)
++	if (from < 0 || from > mtd->size || len > mtd->size - from)
 +		return -EINVAL;
 +	if (!len)
 +		return 0;

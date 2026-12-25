@@ -677,7 +677,7 @@ diff --git a/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c b/target/l
 new file mode 100644
 --- /dev/null
 +++ b/target/linux/ramips/files/drivers/mtd/maps/ralink_nand.c
-@@ -0,0 +1,2302 @@
+@@ -0,0 +1,2300 @@
 +#define DEBUG
 +#include <linux/device.h>
 +#undef DEBUG
@@ -3007,9 +3007,7 @@ new file mode 100644
 +#define RALINK_NAND_CTRL_BASE		0xB0000810
 +#define CONFIG_RALINK_MT7620
 +
-+#define SKIP_BAD_BLOCK
-+//#define RANDOM_GEN_BAD_BLOCK
-+
+
 +#define ra_inl(addr)  (*(volatile unsigned int *)(addr))
 +#define ra_outl(addr, value)  (*(volatile unsigned int *)(addr) = (value))
 +#define ra_aor(addr, a_mask, o_value)  ra_outl(addr, (ra_inl(addr) & (a_mask)) | (o_value))

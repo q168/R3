@@ -1,4 +1,4 @@
-name: Build MIR3 - OpenWrt 25.12.7 Official ABI attempt
+name: Build MIR3 - OpenWrt 25.12.7 (independent ABI)
 
 on:
   push:
@@ -466,7 +466,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: MIR3-packages-diagnostics-20261225T033854Z-${{ github.run_number }}
+          name: MIR3-build-diagnostics-${{ github.run_number }}
           path: |
             defconfig.log
             compile-parallel.log

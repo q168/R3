@@ -239,7 +239,6 @@ jobs:
           CONFIG_PACKAGE_kmod-tcp-bbr=y
 
           # USB storage and filesystems
-          CONFIG_PACKAGE_kmod-usb3=y
           CONFIG_PACKAGE_kmod-usb-storage=y
           CONFIG_PACKAGE_kmod-usb-storage-uas=y
           CONFIG_PACKAGE_kmod-usb-storage-extras=y
@@ -674,7 +673,6 @@ jobs:
             luci-app-p910nd luci-i18n-p910nd-zh-cn \
             luci-app-commands luci-i18n-commands-zh-cn \
             dnsmasq-full mesh11sd wpad-mbedtls hostapd-common ip-full kmod-nft-bridge vxlan kmod-tcp-bbr \
-            kmod-usb3 \
             kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras \
             blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat \
             ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils e2fsprogs f2fsck mkf2fs \

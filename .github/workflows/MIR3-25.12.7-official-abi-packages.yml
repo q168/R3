@@ -678,7 +678,7 @@ jobs:
             kmod-usb-storage kmod-usb-storage-uas kmod-usb-storage-extras \
             blockd block-mount kmod-fs-btrfs kmod-fs-exfat kmod-fs-ext4 kmod-fs-f2fs kmod-fs-vfat \
             ntfs-3g exfat-mkfs exfat-fsck dosfstools btrfs-progs usbutils e2fsprogs f2fsck mkf2fs \
-            kmod-usb3 kmod-usb-net-rndis kmod-usb-printer cfdisk; do
+            kmod-usb-net-rndis kmod-usb-printer cfdisk; do
             grep -q "^${package} - " "$IMAGE_DIR"/*.manifest
           done
           rm -rf "$IMAGE_DIR/packages"

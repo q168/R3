@@ -248,7 +248,7 @@ jobs:
           official = Path("openwrt/config.buildinfo").read_text().splitlines()
           overlay = Path("openwrt/.config.mir3").read_text().splitlines()
           values, order = {}, []
-          pattern = re.compile(r"^(?:CONFIG_([A-Za-z0-9_]+)=(.*)|# CONFIG_([A-Za-z0-9_]+) is not set)$")
+          pattern = re.compile(r"^(?:CONFIG_([A-Za-z0-9_.-]+)=(.*)|# CONFIG_([A-Za-z0-9_.-]+) is not set)$")
           for line in official + overlay:
               m = pattern.match(line)
               if m:

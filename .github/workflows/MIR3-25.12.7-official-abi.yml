@@ -369,6 +369,8 @@ jobs:
 
       - name: Compile firmware
         working-directory: openwrt
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/openwrt/.ccache
         run: |
           # Retain the exact successful workflow's build policy: parallel build,
           # followed by a complete serial verbose retry if parallel compilation fails.

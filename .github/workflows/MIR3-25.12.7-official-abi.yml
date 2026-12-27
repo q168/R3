@@ -473,6 +473,7 @@ jobs:
             compile-serial.log
             openwrt/.config
             openwrt/.config.requested
+            mir3-kernel-abi-report.txt
           if-no-files-found: warn
           retention-days: 14
 

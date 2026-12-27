@@ -333,7 +333,10 @@ jobs:
           grep -q '^CONFIG_TARGET_ramips_mt7620_nand_DEVICE_xiaomi_miwifi-r3=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_SQUASHFS=y$' .config
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y$' .config
-          grep -q '^CONFIG_PACKAGE_luci=y
+          grep -Fxq 'CONFIG_PACKAGE_luci=y' .config
+          grep -Fxq 'CONFIG_CCACHE=y' .config
+          grep -Fxq 'CONFIG_PACKAGE_kmod-mt76x2=y' .config
+          KERNEL_CONFIG="target/linux/ramips/mt7620_nand/config-6.12"
           test -f "$KERNEL_CONFIG"
           grep -q '^CONFIG_MTD_NAND_MT7620=y$' "$KERNEL_CONFIG"
           grep -q '^CONFIG_MTD_UBI=y$' "$KERNEL_CONFIG"
